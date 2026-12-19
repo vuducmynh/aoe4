@@ -214,23 +214,76 @@ describe("RKP Parser & Curriculum Integration", () => {
       "/assets/aoe4/resources/stone.png"
     );
 
-    // Abstract actions must NOT have fake/misleading icons
+    // Verify verified official UIArt.sga HUD & find-command icons
+    assert.equal(
+      COMMANDS_CATALOG["pick_next_idle_worker"]?.icon,
+      "/assets/aoe4/hud/idle-villager.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_all_naval_military"]?.icon,
+      "/assets/aoe4/hud/all-naval-military.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_all_military"]?.icon,
+      "/assets/aoe4/hud/all-military.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_all_military_buildings"]?.icon,
+      "/assets/aoe4/hud/military-buildings.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_all_economy_buildings"]?.icon,
+      "/assets/aoe4/hud/economy-buildings.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_all_research_buildings"]?.icon,
+      "/assets/aoe4/buildings/university.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["focus_event_cue"]?.icon,
+      "/assets/aoe4/hud/event-alert.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["cancel_last_production_item"]?.icon,
+      "/assets/aoe4/abilities/cancel.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["cancel_all_production_items"]?.icon,
+      "/assets/aoe4/abilities/cancel.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["minimap_cycle_zoom_level"]?.icon,
+      "/assets/aoe4/hud/minimap-zoom.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["toggle_team_colours"]?.icon,
+      "/assets/aoe4/hud/team-colors.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["return_villagers_to_work"]?.icon,
+      "/assets/aoe4/abilities/return-all-to-work.png"
+    );
+
+    // Commands with genuinely NO official 1-to-1 icon in AOE4 UIArt.sga must remain icon-less
     const abstractCommands = [
-      "select_all_military_production_buildings",
-      "select_all_economy_buildings",
-      "select_all_technology_buildings",
-      "select_all_military",
+      "pick_all_idle_military",
       "pick_next_idle_military",
-      "focus_event_cue",
-      "cancel_last_production_item",
-      "cancel_all_production_items",
+      "select_all",
+      "focus_selected",
       "subselect_next",
       "subselect_previous",
-      "minimap_zoom_toggle",
-      "return_all_villagers_to_work",
-      "focus_selected",
+      "access_secondary_ui_panel",
+      "hkgroup_set1",
+      "hkgroup_set3",
+      "hkgroup_set6",
+      "hkgroup_focus1",
+      "hkgroup_focus3",
+      "hkgroup_add1",
+      "hkgroup_add4",
+      "hkgroup_remove_all",
     ];
     for (const cmd of abstractCommands) {
+      assert.ok(COMMANDS_CATALOG[cmd], `Expected command "${cmd}" to exist in COMMANDS_CATALOG`);
       assert.equal(
         COMMANDS_CATALOG[cmd]?.icon,
         undefined,

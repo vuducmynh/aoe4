@@ -646,9 +646,10 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
   );
 
   return (
-    <div className="flex flex-1 flex-col justify-between gap-4">
-      {/* Unified Sleek HUD Toolbar */}
-      <ArenaControlsBar
+    <div className="flex flex-col gap-2.5 sm:gap-3">
+      {/* Unified Sleek HUD Toolbar + Hairline Sprint Progress */}
+      <div className="space-y-1.5">
+        <ArenaControlsBar
         hintLevel={preferences.hintLevel}
         onHintLevelChange={handleHintChange}
         adaptiveEnabled={preferences.adaptiveEnabled}
@@ -760,10 +761,11 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
           </ProgressBar.Track>
         </ProgressBar>
       )}
+      </div>
 
       {/* Center Open Stage */}
       {roundFinished ? (
-        <div className="mx-auto w-full max-w-2xl space-y-5 rounded-3xl border border-amber-400/40 bg-surface/90 p-6 shadow-2xl">
+        <div className="mx-auto my-2 w-full max-w-2xl space-y-4 rounded-3xl border border-amber-400/40 bg-surface/90 p-5 shadow-2xl sm:my-4 sm:p-6">
           <div className="flex flex-col items-center gap-2 text-center">
             <HugeiconsIcon icon={TrophyIcon} size={40} className="text-amber-500" />
             <h2 className="text-2xl font-extrabold">Hoàn thành {SPRINT_GOAL} câu!</h2>
@@ -871,7 +873,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
           </div>
         </div>
       ) : !currentTarget ? (
-        <div className="mx-auto my-auto flex max-w-md flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-surface/80 px-6 py-10 text-center">
+        <div className="mx-auto my-6 flex max-w-md flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-surface/80 px-6 py-8 text-center">
           <p className="text-sm font-bold text-foreground">
             {allActivePool.length === 0
               ? "Không có phím nào đang bật trong hồ sơ .rkp này."
@@ -893,6 +895,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
         </div>
       ) : (
         <ArenaStage
+          compact
           tone={
             activeFeedback.kind === "correct"
               ? "correct"
@@ -907,9 +910,9 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
           title={currentTarget.meta.nameVi}
           subtitle={currentTarget.meta.nameEn}
           feedback={
-            <>
+            <div className="flex min-h-[32px] flex-col items-center justify-center gap-1">
               {activeFeedback.kind === "idle" && (
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center justify-center gap-2">
                   {preferences.hintLevel === "show" && (
                     <KeycapBadge
                       combo={currentTarget.primary}
@@ -926,7 +929,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                     />
                   )}
                   {preferences.hintLevel === "hide" && (
-                    <span className="rounded-full border border-border bg-surface/80 px-3.5 py-1 text-xs font-medium text-muted">
+                    <span className="rounded-full border border-border bg-surface/80 px-3 py-1 text-xs font-medium text-muted">
                       {isTouch
                         ? "Chạm phím bên dưới..."
                         : "Nhấn phím trên bàn phím..."}
@@ -940,14 +943,14 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                       aria-label="Bỏ qua"
                       className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
-                      <HugeiconsIcon icon={ArrowRight01Icon} size={16} />
+                      <HugeiconsIcon icon={ArrowRight01Icon} size={15} />
                     </button>
                   </AppTooltip>
                 </div>
               )}
 
               {activeFeedback.kind === "awaiting-double-tap" && (
-                <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3.5 py-1 text-xs font-bold text-sky-400">
+                <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-400">
                   Bấm đúp (1/2) — thêm 1 lần nữa!
                 </span>
               )}
@@ -956,7 +959,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                 <div className="flex items-center gap-2 text-emerald-500">
                   <HugeiconsIcon
                     icon={CheckmarkCircle02Icon}
-                    size={20}
+                    size={18}
                     strokeWidth={2.2}
                   />
                   <KeycapBadge
@@ -971,11 +974,11 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
               )}
 
               {activeFeedback.kind === "wrong" && (
-                <div className="flex flex-col items-center gap-1.5 text-center">
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-rose-500">
+                <div className="flex flex-col items-center gap-1 text-center">
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 text-rose-500">
                     <HugeiconsIcon
                       icon={CancelCircleIcon}
-                      size={18}
+                      size={17}
                       strokeWidth={2.2}
                     />
                     <span className="text-xs font-bold">
@@ -997,7 +1000,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                     isTouch={isTouch}
                   />
                   {currentTarget.meta.valdemarNoteVi && (
-                    <p className="max-w-lg text-xs text-muted">
+                    <p className="line-clamp-2 max-w-lg text-[11px] leading-snug text-muted sm:text-xs">
                       {currentTarget.meta.valdemarNoteVi}
                     </p>
                   )}
@@ -1028,7 +1031,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                   )}
                 </div>
               )}
-            </>
+            </div>
           }
         />
       )}

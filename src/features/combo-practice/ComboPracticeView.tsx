@@ -625,9 +625,10 @@ function ComboPracticeInner() {
   const isTouch = device.inputModality === "touch";
 
   return (
-    <div className="space-y-2.5 sm:space-y-4">
-      {/* Sleek HUD Toolbar */}
-      <ArenaControlsBar
+    <div className="space-y-2 sm:space-y-3">
+      {/* Sleek HUD Toolbar + Hairline Combo Progress */}
+      <div className="space-y-1.5">
+        <ArenaControlsBar
         hintLevel={preferences.hintLevel}
         onHintLevelChange={(lvl) => void setHintLevel(lvl)}
         activeConflict={currentStep?.primary?.browserConflict}
@@ -801,6 +802,7 @@ function ComboPracticeInner() {
           </ProgressBar.Track>
         </ProgressBar>
       )}
+      </div>
 
       {/* Open Atmospheric Combo Stage OR Clean Empty State */}
       {!activeCombo ? (
@@ -900,9 +902,9 @@ function ComboPracticeInner() {
                 </>
               )}
               {status === "completed" && completedMs !== null && (
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <div className="flex items-center gap-1.5 text-sm font-bold text-emerald-500">
-                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} />
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-500 sm:text-sm">
+                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={17} />
                     <span className="font-mono">
                       {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
                     </span>
@@ -987,7 +989,7 @@ function ComboPracticeInner() {
       )}
 
       {/* Clearly Separated Below-the-Fold Combo Picker Catalog */}
-      <section className="mt-6 space-y-3 border-t border-border/70 pt-5">
+      <section className="mt-5 space-y-3 border-t border-border/70 pt-4 sm:mt-6 sm:pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-muted">

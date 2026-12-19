@@ -19,4 +19,5 @@ export * from "./key-normalizer";
 export * from "./parser";
 export * from "./diff";
 export * from "./free-keys";
+export * from "./related-keys";
 export * from "./compatibility";

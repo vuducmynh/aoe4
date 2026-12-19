@@ -1,18 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useTheme } from "next-themes";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+} from "react";
 import { Alert, Button, Switch } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
+  ArrowExpand01Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
   Delete02Icon,
   Download01Icon,
   FileUploadIcon,
   KeyboardIcon,
+  Moon02Icon,
   RefreshIcon,
+  Settings02Icon,
+  Sun03Icon,
+  VolumeHighIcon,
+  VolumeMute01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   getCommandMeta,
@@ -24,6 +38,7 @@ import {
   useMasteryActions,
   usePreferences,
   useProfile,
+  usePwa,
   type SavedProfileSummary,
 } from "@/features/app-shell/AppProvider";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
@@ -32,6 +47,14 @@ import { KeycapBadge } from "@/shared/ui/KeycapBadge";
 import { SearchInput } from "@/shared/ui/SearchInput";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
+
+export type SettingsDrawerTab = "general" | "keys" | "rkp";
+
+export interface SettingsDrawerProps {
+  open: boolean;
+  onClose: () => void;
+  initialTab?: SettingsDrawerTab;
+}
 
 const AOE4_PROFILES_WIN_PATH =
   "%USERPROFILE%\\Documents\\My Games\\Age of Empires IV\\keyBindingProfiles";
@@ -43,11 +66,90 @@ const MODE_SHORT_LABEL: Record<ProfileCompatibilityMode, string> = {
   "fully-remappable": "Remappable",
 };
 
+const emptySubscribe = () => () => {};
+const getTrueSnapshot = () => true;
+const getFalseSnapshot = () => false;
+
+function ThemeSegmentedControl() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    getTrueSnapshot,
+    getFalseSnapshot
+  );
+  const isDark = !isClient || resolvedTheme === "dark";
+
+  return (
+    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+      <div className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-foreground">
+        <HugeiconsIcon
+          icon={isDark ? Moon02Icon : Sun03Icon}
+          size={16}
+          strokeWidth={1.9}
+          className="shrink-0 text-muted"
+        />
+        <span className="truncate">Giao diện</span>
+      </div>
+      <div
+        role="group"
+        aria-label="Chọn giao diện Sáng hoặc Tối"
+        className="inline-flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface p-0.5"
+      >
+        <button
+          type="button"
+          aria-pressed={isDark}
+          onClick={() => setTheme("dark")}
+          className={cn(
+            "touch-key inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+            isDark
+              ? "bg-amber-500 text-slate-950 shadow-xs"
+              : "text-muted hover:text-foreground"
+          )}
+        >
+          <HugeiconsIcon icon={Moon02Icon} size={13} strokeWidth={2} />
+          <span>Tối</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={!isDark}
+          onClick={() => setTheme("light")}
+          className={cn(
+            "touch-key inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+            !isDark
+              ? "bg-amber-500 text-slate-950 shadow-xs"
+              : "text-muted hover:text-foreground"
+          )}
+        >
+          <HugeiconsIcon icon={Sun03Icon} size={13} strokeWidth={2} />
+          <span>Sáng</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ProfileDrawer({
   open,
   onClose,
+  initialTab = "general",
+}: SettingsDrawerProps) {
+  if (!open) return null;
+  return (
+    <SettingsDrawerContent
+      key={initialTab}
+      initialTab={initialTab}
+      onClose={onClose}
+    />
+  );
+}
+
+export const SettingsDrawer = ProfileDrawer;
+
+function SettingsDrawerContent({
+  initialTab,
+  onClose,
 }: {
-  open: boolean;
+  initialTab: SettingsDrawerTab;
   onClose: () => void;
 }) {
   const {
@@ -68,15 +170,17 @@ export function ProfileDrawer({
   } = useProfile();
   const { clearMastery } = useMasteryActions();
   const { preferences, updatePreferences } = usePreferences();
+  const pwa = usePwa();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
 
-  const [tab, setTab] = useState<"keys" | "rkp">("keys");
+  const [tab, setTab] = useState<SettingsDrawerTab>(initialTab);
   const [isDragging, setIsDragging] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [confirmClearMastery, setConfirmClearMastery] = useState(false);
+  const [generalMsg, setGeneralMsg] = useState<string | null>(null);
   const [showDiffList, setShowDiffList] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<{
     type: "success" | "error";
@@ -88,13 +192,12 @@ export function ProfileDrawer({
 
   // Body scroll lock while open
   useEffect(() => {
-    if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [open]);
+  }, []);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -277,8 +380,18 @@ export function ProfileDrawer({
     }
   };
 
+  const switchTab = (next: SettingsDrawerTab) => {
+    if (confirmTimerRef.current) {
+      window.clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = null;
+    }
+    setConfirmClearMastery(false);
+    setTab(next);
+  };
+
   const handleClearMasteryPress = () => {
     if (!confirmClearMastery) {
+      setGeneralMsg(null);
       setConfirmClearMastery(true);
       if (confirmTimerRef.current) window.clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = window.setTimeout(() => {
@@ -293,14 +406,9 @@ export function ProfileDrawer({
     }
     setConfirmClearMastery(false);
     void clearMastery().then(() => {
-      setUploadMsg({
-        type: "success",
-        text: "Đã đặt lại thống kê luyện tập và kỷ lục phản xạ.",
-      });
+      setGeneralMsg("Đã đặt lại thống kê luyện tập và kỷ lục phản xạ.");
     });
   };
-
-  if (!open) return null;
 
   const hasCompatibilityWarnings =
     compatibilityReport.missingCoreCommands.length > 0 ||
@@ -315,16 +423,29 @@ export function ProfileDrawer({
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="Hồ sơ phím tắt"
+        aria-label="Cài đặt"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-lg flex-col border-l border-border bg-surface shadow-2xl"
+        className="flex h-full w-full max-w-md flex-col border-l border-border bg-surface shadow-2xl sm:max-w-lg"
       >
         {/* Drawer Header */}
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-bold">{activeProfile.name}</span>
-            <span className="hidden max-w-[140px] shrink-0 truncate rounded-md bg-surface-secondary px-2 py-0.5 font-mono text-[11px] text-muted sm:inline-block">
-              {activeProfile.fileName}
+            <HugeiconsIcon
+              icon={Settings02Icon}
+              size={16}
+              strokeWidth={2}
+              className="shrink-0 text-amber-500"
+            />
+            <h2 className="shrink-0 text-sm font-bold text-foreground">Cài đặt</h2>
+            <span
+              className={cn(
+                "min-w-0 truncate rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold",
+                isCustomProfile
+                  ? "border-amber-400/50 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                  : "border-border/80 bg-surface-secondary text-muted"
+              )}
+            >
+              {activeProfile.name}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -344,31 +465,50 @@ export function ProfileDrawer({
           </div>
         </div>
 
-        {/* Clean 2-Tab Switcher */}
-        <div className="flex items-center gap-1 border-b border-border px-4 py-2">
+        {/* Clean 3-Tab Switcher */}
+        <div
+          role="tablist"
+          aria-label="Mục cài đặt"
+          className="flex items-center gap-1 overflow-x-auto border-b border-border px-3 py-2 sm:px-4"
+        >
           <button
             type="button"
-            onClick={() => {
-              setTab("keys");
-              setConfirmClearMastery(false);
-            }}
+            role="tab"
+            aria-selected={tab === "general"}
+            onClick={() => switchTab("general")}
             className={cn(
-              "touch-key shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "touch-key shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-3",
+              tab === "general"
+                ? "bg-amber-500 text-slate-950"
+                : "text-muted hover:bg-surface-secondary hover:text-foreground"
+            )}
+          >
+            Chung
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "keys"}
+            onClick={() => switchTab("keys")}
+            className={cn(
+              "touch-key shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-3",
               tab === "keys"
                 ? "bg-amber-500 text-slate-950"
-                : "text-muted hover:bg-surface-secondary"
+                : "text-muted hover:bg-surface-secondary hover:text-foreground"
             )}
           >
             Phím luyện ({includedCount}/{allCommands.length})
           </button>
           <button
             type="button"
-            onClick={() => setTab("rkp")}
+            role="tab"
+            aria-selected={tab === "rkp"}
+            onClick={() => switchTab("rkp")}
             className={cn(
-              "touch-key shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "touch-key shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-3",
               tab === "rkp"
                 ? "bg-amber-500 text-slate-950"
-                : "text-muted hover:bg-surface-secondary"
+                : "text-muted hover:bg-surface-secondary hover:text-foreground"
             )}
           >
             Hồ sơ (.rkp)
@@ -376,7 +516,199 @@ export function ProfileDrawer({
         </div>
 
         {/* Body */}
-        {tab === "keys" ? (
+        {tab === "general" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <div className="space-y-3">
+              {/* Group 1: Giao diện, Âm thanh, Toàn màn hình */}
+              <div className="divide-y divide-border/70 rounded-xl border border-border bg-background/60">
+                <ThemeSegmentedControl />
+
+                <div className="px-3.5 py-2.5">
+                  <Switch
+                    size="sm"
+                    className="w-full"
+                    isSelected={preferences.soundEnabled}
+                    onChange={(val) => void updatePreferences({ soundEnabled: val })}
+                  >
+                    <Switch.Content className="flex w-full items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-foreground">
+                        <HugeiconsIcon
+                          icon={
+                            preferences.soundEnabled
+                              ? VolumeHighIcon
+                              : VolumeMute01Icon
+                          }
+                          size={16}
+                          strokeWidth={1.9}
+                          className="shrink-0 text-muted"
+                        />
+                        <span className="truncate">Âm thanh phản hồi</span>
+                      </span>
+                      <Switch.Control className="shrink-0">
+                        <Switch.Thumb />
+                      </Switch.Control>
+                    </Switch.Content>
+                  </Switch>
+                </div>
+
+                <div className="px-3.5 py-2.5">
+                  <AppTooltip
+                    triggerClassName="block w-full"
+                    content="Tự bật Toàn màn hình & khóa phím trình duyệt khi vào luyện trên Desktop (tránh xung đột Ctrl+W, F1–F12)"
+                  >
+                    <Switch
+                      size="sm"
+                      className="w-full"
+                      isSelected={Boolean(preferences.autoFullscreenOnPractice)}
+                      onChange={(val) =>
+                        void updatePreferences({ autoFullscreenOnPractice: val })
+                      }
+                    >
+                      <Switch.Content className="flex w-full items-center justify-between gap-3">
+                        <span className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-foreground">
+                          <HugeiconsIcon
+                            icon={ArrowExpand01Icon}
+                            size={16}
+                            strokeWidth={1.9}
+                            className="shrink-0 text-muted"
+                          />
+                          <span className="truncate">Tự phóng to khi vào luyện</span>
+                          <span className="hidden shrink-0 rounded bg-surface-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted sm:inline-block">
+                            Desktop
+                          </span>
+                        </span>
+                        <Switch.Control className="shrink-0">
+                          <Switch.Thumb />
+                        </Switch.Control>
+                      </Switch.Content>
+                    </Switch>
+                  </AppTooltip>
+                </div>
+              </div>
+
+              {/* Active Profile Summary */}
+              <div className="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] font-medium text-muted">
+                    Hồ sơ đang dùng
+                  </div>
+                  <div className="mt-0.5 flex min-w-0 items-baseline gap-1.5">
+                    <span className="truncate text-xs font-bold text-foreground">
+                      {activeProfile.name}
+                    </span>
+                    <span className="truncate font-mono text-[11px] text-muted">
+                      ({activeProfile.fileName})
+                    </span>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {isCustomProfile ? (
+                    <AppTooltip content={`Xuất ${activeProfile.fileName}`}>
+                      <button
+                        type="button"
+                        onClick={() => handleExportProfile(activeProfileId)}
+                        aria-label={`Xuất ${activeProfile.fileName}`}
+                        className="touch-key inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors hover:border-amber-400/60 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <HugeiconsIcon icon={Download01Icon} size={14} />
+                      </button>
+                    </AppTooltip>
+                  ) : (
+                    <AppTooltip content="Tải Valdy.rkp gốc">
+                      <a
+                        href="/profiles/Valdy.rkp"
+                        download="Valdy.rkp"
+                        aria-label="Tải Valdy.rkp"
+                        className="touch-key inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors hover:border-amber-400/60 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <HugeiconsIcon icon={Download01Icon} size={14} />
+                      </a>
+                    </AppTooltip>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => switchTab("rkp")}
+                    className="touch-key inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-amber-400/50 bg-amber-500/12 px-2.5 text-[11px] font-bold text-amber-700 transition-colors hover:bg-amber-500/20 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-300"
+                  >
+                    Đổi →
+                  </button>
+                </div>
+              </div>
+
+              {/* Offline App (PWA) — only when installable or installed */}
+              {(pwa.canInstall || pwa.isStandalone) && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-foreground">
+                    <HugeiconsIcon
+                      icon={pwa.isStandalone ? CheckmarkCircle02Icon : Download01Icon}
+                      size={16}
+                      strokeWidth={1.9}
+                      className={cn(
+                        "shrink-0",
+                        pwa.isStandalone ? "text-emerald-500" : "text-amber-500"
+                      )}
+                    />
+                    <span className="truncate">Ứng dụng Offline</span>
+                  </div>
+                  {pwa.canInstall ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onPress={() => void pwa.installPwa()}
+                    >
+                      Cài lên máy
+                    </Button>
+                  ) : (
+                    <span className="shrink-0 rounded-md border border-emerald-400/40 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      Đã cài Offline
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Practice Data */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 px-3.5 py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5 text-xs font-semibold text-foreground">
+                  <HugeiconsIcon
+                    icon={Delete02Icon}
+                    size={16}
+                    strokeWidth={1.9}
+                    className="shrink-0 text-muted"
+                  />
+                  <span className="truncate">Dữ liệu luyện tập</span>
+                </div>
+                <AppTooltip
+                  content={
+                    confirmClearMastery
+                      ? "Bấm lần nữa để xóa lịch sử đúng/sai và kỷ lục phản xạ"
+                      : "Đặt lại lịch sử đúng/sai và kỷ lục phản xạ"
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant={confirmClearMastery ? "danger" : "danger-soft"}
+                    onPress={handleClearMasteryPress}
+                  >
+                    {confirmClearMastery ? "Xác nhận xóa?" : "Xóa thống kê"}
+                  </Button>
+                </AppTooltip>
+              </div>
+
+              {generalMsg && (
+                <Alert status="success">
+                  <Alert.Indicator>
+                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} />
+                  </Alert.Indicator>
+                  <Alert.Content>
+                    <Alert.Description className="text-xs">
+                      {generalMsg}
+                    </Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              )}
+            </div>
+          </div>
+        ) : tab === "keys" ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Pinned Non-Scrolling Top Controls */}
             <div className="shrink-0 space-y-2.5 border-b border-border bg-surface px-4 py-3">
@@ -870,44 +1202,7 @@ export function ProfileDrawer({
                   <HugeiconsIcon icon={Download01Icon} size={14} />
                   <span>Tải Valdy.rkp</span>
                 </a>
-
-                <AppTooltip
-                  content={
-                    confirmClearMastery
-                      ? "Bấm lần nữa để xóa lịch sử đúng/sai và kỷ lục phản xạ"
-                      : "Đặt lại lịch sử đúng/sai và kỷ lục phản xạ"
-                  }
-                >
-                  <Button
-                    size="sm"
-                    variant={confirmClearMastery ? "danger" : "danger-soft"}
-                    onPress={handleClearMasteryPress}
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} size={14} />
-                    {confirmClearMastery ? "Xác nhận xóa?" : "Xóa thống kê"}
-                  </Button>
-                </AppTooltip>
               </div>
-
-              {/* Opt-in Auto-Fullscreen Switch (Concise, 1-line) */}
-              <AppTooltip content="Tự bật Toàn màn hình & khóa phím trình duyệt khi bắt đầu tập trên Desktop (tránh xung đột Ctrl+W, F1–F12)">
-                <div className="rounded-xl border border-border bg-background/50 px-3 py-2.5">
-                  <Switch
-                    size="sm"
-                    isSelected={Boolean(preferences.autoFullscreenOnPractice)}
-                    onChange={(val) =>
-                      void updatePreferences({ autoFullscreenOnPractice: val })
-                    }
-                  >
-                    <Switch.Content className="flex items-center gap-2.5 text-xs font-semibold text-foreground">
-                      <Switch.Control className="shrink-0">
-                        <Switch.Thumb />
-                      </Switch.Control>
-                      <span>Tự phóng to khi vào luyện (Desktop)</span>
-                    </Switch.Content>
-                  </Switch>
-                </div>
-              </AppTooltip>
             </div>
           </div>
         )}

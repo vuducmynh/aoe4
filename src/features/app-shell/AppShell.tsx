@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -11,34 +11,27 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Button } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Activity01Icon,
   ArrowLeft01Icon,
   ArrowShrinkIcon,
   BookOpen01Icon,
-  Download01Icon,
   FlashIcon,
   Grid02Icon,
-  Moon02Icon,
   Search01Icon,
-  SlidersHorizontalIcon,
-  Sun03Icon,
+  Settings02Icon,
   Target01Icon,
-  VolumeHighIcon,
-  VolumeMute01Icon,
   WifiOff01Icon,
 } from "@hugeicons/core-free-icons";
-import {
-  usePreferences,
-  useProfile,
-  usePwa,
-} from "./AppProvider";
+import { useProfile, usePwa } from "./AppProvider";
 import { QuickSearchModal } from "./QuickSearchModal";
 import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 import { useKeyboardLock } from "@/features/practice-shared/useKeyboardLock";
-import { ProfileDrawer } from "@/features/profile-manager/ProfileDrawer";
+import {
+  SettingsDrawer,
+  type SettingsDrawerTab,
+} from "@/features/profile-manager/ProfileDrawer";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { BrandEmblem } from "@/shared/ui/BrandEmblem";
 import { cn } from "@/shared/utils/cn";
@@ -84,9 +77,16 @@ const GAME_MODES = [
 
 const URL_SYNC_EVENT = "aoe4:url-sync";
 
-const emptySubscribe = () => () => {};
-const getTrueSnapshot = () => true;
-const getFalseSnapshot = () => false;
+const getNullDrawerSnapshot = (): SettingsDrawerTab | null => null;
+
+function parseDrawerQueryParam(raw: string | null): SettingsDrawerTab | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "settings" || normalized === "general") return "general";
+  if (normalized === "profile" || normalized === "rkp") return "rkp";
+  if (normalized === "keys") return "keys";
+  return null;
+}
 
 function subscribeUrlDrawer(callback: () => void) {
   if (typeof window === "undefined") return () => {};
@@ -98,9 +98,11 @@ function subscribeUrlDrawer(callback: () => void) {
   };
 }
 
-function getUrlDrawerSnapshot(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get("drawer") === "profile";
+function getUrlDrawerTabSnapshot(): SettingsDrawerTab | null {
+  if (typeof window === "undefined") return null;
+  return parseDrawerQueryParam(
+    new URLSearchParams(window.location.search).get("drawer")
+  );
 }
 
 function stripDrawerQueryParam(): void {
@@ -114,34 +116,18 @@ function stripDrawerQueryParam(): void {
 }
 
 /**
- * Isolated leaf theme toggle so mount detection never re-renders the entire AppShell.
+ * Isolated Suspense-wrapped observer so same-route Next.js <Link href="?drawer=...">
+ * transitions immediately notify AppShell without breaking static prerendering.
  */
-function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme();
-  const isClient = useSyncExternalStore(
-    emptySubscribe,
-    getTrueSnapshot,
-    getFalseSnapshot
-  );
-  const isDark = !isClient || resolvedTheme === "dark";
+function UrlDrawerObserver() {
+  const searchParams = useSearchParams();
+  const drawerParam = searchParams.get("drawer");
 
-  return (
-    <AppTooltip content={isDark ? "Chuyển sang nền Sáng" : "Chuyển sang nền Tối"}>
-      <Button
-        size="sm"
-        variant="ghost"
-        isIconOnly
-        aria-label="Đổi Sáng / Tối"
-        onPress={() => setTheme(isDark ? "light" : "dark")}
-      >
-        <HugeiconsIcon
-          icon={isDark ? Sun03Icon : Moon02Icon}
-          size={17}
-          strokeWidth={1.8}
-        />
-      </Button>
-    </AppTooltip>
-  );
+  useEffect(() => {
+    window.dispatchEvent(new Event(URL_SYNC_EVENT));
+  }, [drawerParam]);
+
+  return null;
 }
 
 function FullscreenExitButton() {
@@ -180,6 +166,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerInitialTab, setDrawerInitialTab] =
+    useState<SettingsDrawerTab>("general");
   const lastNonInspectPathRef = useRef<string>("/");
 
   const isInspectPage = pathname.startsWith("/inspect");
@@ -195,18 +183,19 @@ export function AppShell({ children }: { children: ReactNode }) {
     router.push(target && !target.startsWith("/inspect") ? target : "/");
   }, [router]);
 
-  const { activeProfile, isCustomProfile, savedProfiles } = useProfile();
-  const { preferences, updatePreferences } = usePreferences();
+  const { activeProfile, isCustomProfile } = useProfile();
   const pwa = usePwa();
   const device = useDeviceProfile();
 
-  const urlRequestsDrawer = useSyncExternalStore(
+  const urlDrawerTab = useSyncExternalStore(
     subscribeUrlDrawer,
-    getUrlDrawerSnapshot,
-    getFalseSnapshot
+    getUrlDrawerTabSnapshot,
+    getNullDrawerSnapshot
   );
 
-  const isDrawerOpen = drawerOpen || urlRequestsDrawer;
+  const isDrawerOpen = drawerOpen || urlDrawerTab !== null;
+  const activeDrawerTab: SettingsDrawerTab = urlDrawerTab ?? drawerInitialTab;
+  const hasSettingsIndicator = isCustomProfile || pwa.canInstall;
 
   const openSearch = useCallback(() => {
     setDrawerOpen(false);
@@ -218,8 +207,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     setSearchOpen(false);
   }, []);
 
-  const openDrawer = useCallback(() => {
+  const openDrawer = useCallback((tab: SettingsDrawerTab = "general") => {
     setSearchOpen(false);
+    stripDrawerQueryParam();
+    setDrawerInitialTab(tab);
     setDrawerOpen(true);
   }, []);
 
@@ -237,14 +228,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         e.code === "KeyK"
       ) {
         e.preventDefault();
-        setSearchOpen((prev) => {
-          const next = !prev;
-          if (next) {
-            setDrawerOpen(false);
-            stripDrawerQueryParam();
-          }
-          return next;
-        });
+        if (searchOpen) {
+          closeSearch();
+        } else {
+          openSearch();
+        }
       } else if (e.key === "Escape" && isDrawerOpen && !searchOpen) {
         e.preventDefault();
         closeDrawer();
@@ -252,7 +240,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [closeDrawer, isDrawerOpen, searchOpen]);
+  }, [closeDrawer, closeSearch, isDrawerOpen, openSearch, searchOpen]);
 
   return (
     <div className="relative flex min-h-dvh flex-col bg-background text-foreground">
@@ -326,10 +314,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={handleExitInspect}
                   aria-label="Thoát kiểm tra phím"
-                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400/70 bg-amber-500/15 text-xs font-bold leading-none text-amber-700 transition-colors hover:bg-amber-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-300 sm:w-auto sm:px-2.5"
+                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400/70 bg-amber-500/15 text-xs font-bold leading-none text-amber-700 transition-colors hover:bg-amber-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-300 sm:w-auto sm:px-2 xl:px-2.5"
                 >
                   <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={2.3} />
-                  <span className="hidden sm:inline">Thoát kiểm tra</span>
+                  <span className="hidden sm:inline xl:hidden">Thoát</span>
+                  <span className="hidden xl:inline">Thoát kiểm tra</span>
                 </button>
               </AppTooltip>
             ) : (
@@ -363,9 +352,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                   type="button"
                   onClick={openSearch}
                   aria-label="Tìm nhanh phím tắt"
-                  className="touch-key inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background/75 px-2.5 text-xs text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/75 px-2 text-xs text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-2.5"
                 >
-                  <span className="hidden sm:inline">Tìm...</span>
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={14}
+                    strokeWidth={2}
+                    className="lg:hidden"
+                  />
+                  <span className="hidden lg:inline">Tìm...</span>
                   <kbd className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px] leading-none">
                     Ctrl K
                   </kbd>
@@ -384,74 +379,33 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <AppTooltip
               content={
-                <div className="space-y-0.5">
-                  <div className="font-bold">
-                    Hồ sơ: {activeProfile.name}
-                    {savedProfiles.length > 1 ? ` (${savedProfiles.length})` : ""}
-                  </div>
-                  <div className="font-mono text-[10px] text-muted">
-                    {activeProfile.fileName}
-                  </div>
-                  <div className="text-[11px] text-muted">
-                    Quản lý file .rkp &amp; bật/tắt phím luyện tập
-                  </div>
-                </div>
+                pwa.canInstall
+                  ? `Cài đặt · Hồ sơ ${activeProfile.name} · Có thể cài Offline`
+                  : `Cài đặt · Hồ sơ ${activeProfile.name}`
               }
             >
               <button
                 type="button"
-                aria-label={`Hồ sơ ${activeProfile.name} — cài đặt .rkp & phím`}
+                aria-label={`Cài đặt · Hồ sơ ${activeProfile.name}`}
                 aria-expanded={isDrawerOpen}
-                onClick={openDrawer}
+                aria-haspopup="dialog"
+                onClick={() => openDrawer("general")}
                 className={cn(
-                  "touch-key relative inline-flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:w-auto lg:px-2.5",
+                  "touch-key relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   isDrawerOpen
                     ? "border-amber-400 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                    : isCustomProfile
-                      ? "border-amber-400/55 bg-amber-500/10 text-foreground hover:border-amber-400"
-                      : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50"
+                    : "border-border bg-background/75 text-muted hover:border-amber-400/60 hover:bg-surface-secondary hover:text-foreground"
                 )}
               >
-                <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
-                <span className="hidden max-w-[110px] truncate font-mono text-[11px] lg:inline">
-                  {activeProfile.name}
-                </span>
+                <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={2} />
+                {hasSettingsIndicator && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-amber-500 ring-2 ring-surface"
+                  />
+                )}
               </button>
             </AppTooltip>
-
-            {pwa.canInstall && (
-              <AppTooltip content="Cài ứng dụng lên máy để luyện tập Offline">
-                <Button
-                  size="sm"
-                  variant="primary"
-                  isIconOnly
-                  aria-label="Cài ứng dụng Offline"
-                  onPress={() => void pwa.installPwa()}
-                >
-                  <HugeiconsIcon icon={Download01Icon} size={15} strokeWidth={2.2} />
-                </Button>
-              </AppTooltip>
-            )}
-
-            <AppTooltip content={preferences.soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}>
-              <Button
-                size="sm"
-                variant="ghost"
-                isIconOnly
-                aria-label={preferences.soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}
-                onPress={() =>
-                  void updatePreferences({ soundEnabled: !preferences.soundEnabled })
-                }
-              >
-                <HugeiconsIcon
-                  icon={preferences.soundEnabled ? VolumeHighIcon : VolumeMute01Icon}
-                  size={17}
-                  strokeWidth={1.8}
-                />
-              </Button>
-            </AppTooltip>
-
-            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -500,8 +454,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </nav>
 
+      <Suspense fallback={null}>
+        <UrlDrawerObserver />
+      </Suspense>
       {searchOpen && <QuickSearchModal onClose={closeSearch} />}
-      <ProfileDrawer open={isDrawerOpen} onClose={closeDrawer} />
+      <SettingsDrawer
+        open={isDrawerOpen}
+        initialTab={activeDrawerTab}
+        onClose={closeDrawer}
+      />
     </div>
   );
 }

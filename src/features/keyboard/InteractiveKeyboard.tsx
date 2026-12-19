@@ -236,7 +236,7 @@ export interface KeyboardHighlightConfig {
   freeKeyHighlightCodes?: ReadonlySet<string>;
   /** Keys dimmed in Free Keys mode (bound or non-matching) */
   freeKeyDimCodes?: ReadonlySet<string>;
-  /** Currently inspected/selected physical key code in Free Keys mode */
+  /** Currently inspected/selected physical key code (Free Keys or Learn Inspect mode) */
   selectedKeyCode?: string | null;
 }
 
@@ -1038,7 +1038,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
   const { secondaryFreeCount, secondaryHasSelected, secondarySelectedIsFree } =
     useMemo(() => {
-      if (surfaceMode === "tkl-desktop" || !freeKeyOccupancy) {
+      if (surfaceMode === "tkl-desktop") {
         return {
           secondaryFreeCount: 0,
           secondaryHasSelected: false,
@@ -1046,7 +1046,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         };
       }
       let freeCount = 0;
-      if (freeKeyHighlightCodes) {
+      if (freeKeyOccupancy && freeKeyHighlightCodes) {
         for (const code of freeKeyHighlightCodes) {
           if (isKeyOnSecondaryLayer(surfaceMode, code)) {
             freeCount++;
@@ -1068,6 +1068,11 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       };
     }, [freeKeyHighlightCodes, freeKeyOccupancy, selectedKeyCode, surfaceMode]);
 
+  const mouseHasSelectedKey =
+    selectedKeyCode === "MouseX1" ||
+    selectedKeyCode === "MouseX2" ||
+    selectedKeyCode === "MouseMiddle";
+
   const mouseNeedsHighlight =
     mainTarget.has("MouseX1") ||
     mainTarget.has("MouseX2") ||
@@ -1082,16 +1087,14 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         wrongCodes?.has("MouseX2") ||
         wrongCodes?.has("MouseMiddle")
     ) ||
-    Boolean(stepBadges?.MouseX1 || stepBadges?.MouseX2 || stepBadges?.MouseMiddle);
+    Boolean(stepBadges?.MouseX1 || stepBadges?.MouseX2 || stepBadges?.MouseMiddle) ||
+    (!isFreeMode && mouseHasSelectedKey);
 
-  const mouseHasSelectedFree =
-    isFreeMode &&
-    (selectedKeyCode === "MouseX1" ||
-      selectedKeyCode === "MouseX2" ||
-      selectedKeyCode === "MouseMiddle");
+  const mouseHasSelectedFree = isFreeMode && mouseHasSelectedKey;
 
   const showCompactMiddle =
     isFreeMode ||
+    selectedKeyCode === "MouseMiddle" ||
     mainTarget.has("MouseMiddle") ||
     Boolean(correctCodes?.has("MouseMiddle")) ||
     Boolean(wrongCodes?.has("MouseMiddle")) ||

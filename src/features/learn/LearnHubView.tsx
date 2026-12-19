@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -14,14 +15,18 @@ import { Checkbox, Chip, ProgressBar } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
+  ArrowDown01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  ArrowUp01Icon,
+  Cancel01Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
   Download01Icon,
   FlashIcon,
   KeyboardIcon,
   PlayIcon,
+  Search01Icon,
   Settings02Icon,
   SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
@@ -46,7 +51,13 @@ import {
   type DoubleTapState,
   type InputSnapshot,
 } from "@/domains/practice";
-import { resolveCommandCombos, type NormalizedKeyCombo } from "@/domains/rkp";
+import {
+  getRelatedBindingsForPhysicalKey,
+  resolveCommandCombos,
+  type NormalizedKeyCombo,
+  type RelatedKeyBinding,
+  type RelatedKeyReport,
+} from "@/domains/rkp";
 import {
   useMastery,
   usePreferences,
@@ -80,6 +91,388 @@ import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
 
 type LearnSubMode = "atlas" | "combos" | "settings";
+type AtlasInteractionMode = "practice" | "inspect";
+
+const NON_INSPECTABLE_KEY_CODES = new Set([
+  "__fn",
+  "__layer_toggle",
+  "ContextMenu",
+  "MetaLeft",
+  "MetaRight",
+]);
+
+function getBindingKey(binding: RelatedKeyBinding): string {
+  return `${binding.commandId}::${binding.combo.signature}`;
+}
+
+interface RelatedKeysStripProps {
+  report: RelatedKeyReport;
+  mode: AtlasInteractionMode;
+  activeCommandId: string;
+  activePreviewKey: string | null;
+  expanded: boolean;
+  showSystem: boolean;
+  onToggleExpanded: () => void;
+  onToggleSystem: () => void;
+  onSelectBinding: (binding: RelatedKeyBinding) => void;
+  onDismissInlinePreview: () => void;
+}
+
+const RelatedKeysStrip = memo(function RelatedKeysStrip({
+  report,
+  mode,
+  activeCommandId,
+  activePreviewKey,
+  expanded,
+  showSystem,
+  onToggleExpanded,
+  onToggleSystem,
+  onSelectBinding,
+  onDismissInlinePreview,
+}: RelatedKeysStripProps) {
+  const scrollRowRef = useRef<HTMLDivElement | null>(null);
+  const [overflowState, setOverflowState] = useState<{
+    measureKey: string;
+    overflow: boolean;
+  }>({ measureKey: "", overflow: false });
+
+  const hasPrimary = report.primaryBindings.length > 0;
+  const hasSystem = report.systemBindings.length > 0;
+  const autoShowSystemOnly = !hasPrimary && hasSystem;
+  const visibleBindings = useMemo(() => {
+    if (autoShowSystemOnly) return report.systemBindings;
+    return showSystem
+      ? [...report.primaryBindings, ...report.systemBindings]
+      : report.primaryBindings;
+  }, [autoShowSystemOnly, report.primaryBindings, report.systemBindings, showSystem]);
+
+  const measureKey = `${report.code}|${visibleBindings.length}`;
+  const hasHorizontalOverflow =
+    overflowState.measureKey === measureKey ? overflowState.overflow : false;
+
+  useEffect(() => {
+    const el = scrollRowRef.current;
+    if (!el || expanded) return;
+    const check = () => {
+      const nextOverflow = el.scrollWidth > el.clientWidth + 2;
+      setOverflowState((prev) =>
+        prev.measureKey === measureKey && prev.overflow === nextOverflow
+          ? prev
+          : { measureKey, overflow: nextOverflow }
+      );
+    };
+    const rafId = window.requestAnimationFrame(check);
+    const ro =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [expanded, measureKey]);
+
+  const inlinePreviewBinding = useMemo(() => {
+    if (mode !== "practice" || !activePreviewKey) return null;
+    return (
+      visibleBindings.find((b) => getBindingKey(b) === activePreviewKey) ??
+      report.systemBindings.find((b) => getBindingKey(b) === activePreviewKey) ??
+      null
+    );
+  }, [activePreviewKey, mode, report.systemBindings, visibleBindings]);
+
+  // Empty physical key state (Tra phím mode)
+  if (!hasPrimary && !hasSystem) {
+    return (
+      <div
+        data-testid="related-keys-strip"
+        className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-2.5 py-1.5"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <kbd className="inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-md border border-emerald-400/60 bg-emerald-500/15 px-1.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            {report.keyLabel}
+          </kbd>
+          <span className="inline-flex shrink-0 items-center rounded-md border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            Phím trống
+          </span>
+          <span className="truncate text-xs text-muted">
+            Chưa gán phím tắt nào trong hồ sơ hiện tại — có thể gán thêm lệnh.
+          </span>
+        </div>
+        <Link
+          href="/inspect"
+          className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-emerald-700 transition-colors hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-emerald-300"
+        >
+          Kiểm tra phím →
+        </Link>
+      </div>
+    );
+  }
+
+  const canExpand =
+    expanded || visibleBindings.length >= 3 || hasHorizontalOverflow;
+
+  const isBindingActive = (binding: RelatedKeyBinding) => {
+    const key = getBindingKey(binding);
+    if (activePreviewKey !== null) {
+      return activePreviewKey === key;
+    }
+    return binding.inLearnPool && binding.commandId === activeCommandId;
+  };
+
+  const renderTooltipContent = (binding: RelatedKeyBinding) => (
+    <div className="space-y-1">
+      <div className="flex items-start justify-between gap-2">
+        <span className="font-bold leading-snug text-overlay-foreground">
+          {binding.nameVi}
+        </span>
+        <KeycapBadge
+          combo={binding.combo}
+          size="sm"
+          tone={binding.isSystem ? "muted" : "accent"}
+          className="shrink-0"
+        />
+      </div>
+      <div className="text-[11px] font-normal text-muted">{binding.nameEn}</div>
+      {binding.valdemarNoteVi && (
+        <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+          {binding.valdemarNoteVi}
+        </p>
+      )}
+    </div>
+  );
+
+  const headerCluster = (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <kbd className="inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-md border border-amber-400/60 bg-amber-500/15 px-1.5 font-mono text-[11px] font-bold text-amber-700 dark:text-amber-300">
+        {report.keyLabel}
+      </kbd>
+      <span className="whitespace-nowrap text-[11px] font-semibold text-muted">
+        {hasPrimary
+          ? `${report.primaryBindings.length} lệnh`
+          : `${report.systemBindings.length} hệ thống`}
+      </span>
+      {hasPrimary && hasSystem && (
+        <AppTooltip
+          placement="top"
+          content={
+            showSystem
+              ? "Ẩn các phím hệ thống / nhóm điều khiển phụ"
+              : `Hiện thêm ${report.systemBindings.length} phím hệ thống / nhóm phụ (camera, nhóm điều khiển...)`
+          }
+        >
+          <button
+            type="button"
+            aria-pressed={showSystem}
+            onClick={onToggleSystem}
+            className={cn(
+              "touch-key inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 text-[10px] font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              showSystem
+                ? "border-sky-400/60 bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                : "border-border bg-background/70 text-muted hover:border-amber-400/50 hover:text-foreground"
+            )}
+          >
+            {showSystem
+              ? `Ẩn ${report.systemBindings.length} khác`
+              : `+${report.systemBindings.length} khác`}
+          </button>
+        </AppTooltip>
+      )}
+    </div>
+  );
+
+  const expandButton = canExpand ? (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggleExpanded}
+      className="touch-key inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-background/70 px-2 text-[11px] font-semibold text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      <HugeiconsIcon
+        icon={expanded ? ArrowUp01Icon : ArrowDown01Icon}
+        size={13}
+        strokeWidth={2.2}
+      />
+      <span>{expanded ? "Thu gọn" : "Mở rộng"}</span>
+    </button>
+  ) : null;
+
+  return (
+    <div
+      data-testid="related-keys-strip"
+      className="w-full min-w-0 max-w-full rounded-xl border border-border/75 bg-surface/85 px-2.5 py-1.5"
+    >
+      {expanded ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            {headerCluster}
+            {expandButton}
+          </div>
+          <div className="grid max-h-[180px] grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleBindings.map((binding) => {
+              const key = getBindingKey(binding);
+              const active = isBindingActive(binding);
+              return (
+                <AppTooltip
+                  key={key}
+                  placement="top"
+                  delay={140}
+                  triggerClassName="block w-full min-w-0"
+                  content={renderTooltipContent(binding)}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectBinding(binding)}
+                    className={cn(
+                      "touch-key flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      active
+                        ? "border-amber-400 bg-amber-500/14 ring-1 ring-amber-400/60"
+                        : binding.isSystem || binding.isExcluded
+                          ? "border-border/70 bg-background/55 text-muted hover:border-amber-400/40 hover:text-foreground"
+                          : "border-border bg-background/75 text-foreground hover:border-amber-400/50"
+                    )}
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <KeycapBadge
+                        combo={binding.combo}
+                        size="sm"
+                        tone={
+                          active
+                            ? "accent"
+                            : binding.isSystem
+                              ? "muted"
+                              : "default"
+                        }
+                        className="shrink-0"
+                      />
+                      <span className="truncate font-semibold">
+                        {binding.shortVi}
+                      </span>
+                    </div>
+                    {binding.isGrid ? (
+                      <span className="shrink-0 rounded bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-700 dark:text-sky-300">
+                        Lưới
+                      </span>
+                    ) : !binding.inLearnPool ? (
+                      <span className="shrink-0 rounded bg-surface-secondary px-1 py-0.5 text-[9px] font-semibold text-muted">
+                        Hệ thống
+                      </span>
+                    ) : null}
+                  </button>
+                </AppTooltip>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 sm:flex-nowrap">
+          <div className="order-1 shrink-0">{headerCluster}</div>
+
+          {expandButton && (
+            <div className="order-2 ml-auto shrink-0 sm:order-3 sm:ml-0">
+              {expandButton}
+            </div>
+          )}
+
+          <div
+            ref={scrollRowRef}
+            className="order-3 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:thin] sm:order-2 sm:w-auto sm:flex-1"
+          >
+            {visibleBindings.map((binding) => {
+              const key = getBindingKey(binding);
+              const active = isBindingActive(binding);
+              return (
+                <AppTooltip
+                  key={key}
+                  placement="top"
+                  delay={140}
+                  triggerClassName="inline-flex shrink-0"
+                  content={renderTooltipContent(binding)}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectBinding(binding)}
+                    className={cn(
+                      "touch-key inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-1 text-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      active
+                        ? "border-amber-400 bg-amber-500/14 font-semibold text-foreground ring-1 ring-amber-400/60"
+                        : binding.isSystem || binding.isExcluded
+                          ? "border-border/70 bg-background/55 text-muted hover:border-amber-400/40 hover:text-foreground"
+                          : "border-border bg-background/75 text-foreground hover:border-amber-400/50"
+                    )}
+                  >
+                    <KeycapBadge
+                      combo={binding.combo}
+                      size="sm"
+                      tone={
+                        active
+                          ? "accent"
+                          : binding.isSystem
+                            ? "muted"
+                            : "default"
+                      }
+                      className="shrink-0"
+                    />
+                    <span className="max-w-[175px] truncate font-medium sm:max-w-[210px]">
+                      {binding.shortVi}
+                    </span>
+                    {!binding.inLearnPool && !binding.isGrid && (
+                      <span className="shrink-0 rounded bg-surface-secondary px-1 py-0.5 text-[9px] font-semibold text-muted">
+                        Hệ thống
+                      </span>
+                    )}
+                  </button>
+                </AppTooltip>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Compact inline readout when inspecting a non-pool chip (Grid / System) in Tập gõ mode */}
+      {inlinePreviewBinding && (
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-border/60 pt-1.5 text-[11px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <KeycapBadge
+              combo={inlinePreviewBinding.combo}
+              size="sm"
+              tone={inlinePreviewBinding.isGrid ? "accent" : "muted"}
+              className="shrink-0"
+            />
+            <span className="font-bold text-foreground">
+              {inlinePreviewBinding.nameVi}
+            </span>
+            <span className="text-muted">({inlinePreviewBinding.nameEn})</span>
+            {inlinePreviewBinding.valdemarNoteVi && (
+              <span className="text-muted/90">
+                — {inlinePreviewBinding.valdemarNoteVi}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {inlinePreviewBinding.isGrid && (
+              <Link
+                href="/grid"
+                className="whitespace-nowrap font-bold text-amber-600 hover:underline dark:text-amber-400"
+              >
+                Lưới 3×5 →
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={onDismissInlinePreview}
+              aria-label="Đóng xem nhanh"
+              className="touch-key inline-flex h-5 w-5 items-center justify-center rounded text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2.2} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});
 
 type AtlasFeedback =
   | { kind: "idle" }
@@ -114,6 +507,19 @@ function LearnHubInner({
   const profileKey = `${activeProfileId}|${activeProfile.parsedAt}`;
 
   const [activeTab, setActiveTab] = useState<LearnSubMode>(initialTab);
+  const [atlasMode, setAtlasMode] = useState<AtlasInteractionMode>("practice");
+  const [inspectedKeyCode, setInspectedKeyCode] = useState<string | null>(null);
+  const [stripState, setStripState] = useState<{
+    scopeKey: string;
+    expanded: boolean;
+    showSystem: boolean;
+    previewKey: string | null;
+  }>({
+    scopeKey: "",
+    expanded: false,
+    showSystem: false,
+    previewKey: null,
+  });
   const [selectedCategory, setSelectedCategory] = useState<
     TacticalCategoryId | "all"
   >("all");
@@ -358,6 +764,56 @@ function LearnHubInner({
     };
   }, [activeProfile, excludedSet, initialCmd, learnItems, selectedCommandId]);
 
+  const activePhysicalCode =
+    atlasMode === "inspect"
+      ? (inspectedKeyCode ?? inspectedItem.primary?.code ?? "Digit5")
+      : (inspectedItem.primary?.code ?? "");
+
+  const relatedKeyReport = useMemo<RelatedKeyReport>(
+    () =>
+      getRelatedBindingsForPhysicalKey({
+        profile: activeProfile,
+        code: activePhysicalCode,
+        excludedSet,
+      }),
+    [activePhysicalCode, activeProfile, excludedSet]
+  );
+
+  const relatedScopeKey = `${profileKey}|${atlasMode}|${activePhysicalCode}`;
+  const effectiveStripExpanded =
+    stripState.scopeKey === relatedScopeKey ? stripState.expanded : false;
+  const effectiveShowSystem =
+    stripState.scopeKey === relatedScopeKey ? stripState.showSystem : false;
+  const effectivePreviewKey =
+    stripState.scopeKey === relatedScopeKey ? stripState.previewKey : null;
+
+  const inspectStageBinding = useMemo<RelatedKeyBinding | null>(() => {
+    if (atlasMode !== "inspect") return null;
+    const all = [
+      ...relatedKeyReport.primaryBindings,
+      ...relatedKeyReport.systemBindings,
+    ];
+    if (effectivePreviewKey) {
+      const explicit = all.find((b) => getBindingKey(b) === effectivePreviewKey);
+      if (explicit) return explicit;
+    }
+    const hasPool = relatedKeyReport.primaryBindings.some((b) => b.inLearnPool);
+    if (hasPool) return null;
+    return (
+      relatedKeyReport.primaryBindings[0] ??
+      relatedKeyReport.systemBindings[0] ??
+      null
+    );
+  }, [atlasMode, effectivePreviewKey, relatedKeyReport]);
+
+  const isInspectEmptyKey =
+    atlasMode === "inspect" &&
+    relatedKeyReport.primaryBindings.length === 0 &&
+    relatedKeyReport.systemBindings.length === 0;
+
+  const showRelatedStrip =
+    atlasMode === "inspect" || relatedKeyReport.primaryBindings.length >= 2;
+
   const activeAtlasFeedback = useMemo<AtlasFeedback>(() => {
     if (atlasRun.profileKey !== profileKey) return IDLE_ATLAS_FEEDBACK;
     if (atlasRun.feedback.kind === "idle") return IDLE_ATLAS_FEEDBACK;
@@ -414,11 +870,124 @@ function LearnHubInner({
       cancelTransitions();
       setSelectedCommandId(cmdId);
       setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
+      setStripState((prev) =>
+        prev.previewKey === null ? prev : { ...prev, previewKey: null }
+      );
+      if (atlasMode === "inspect") {
+        const nextCombos = resolveCommandCombos(activeProfile, cmdId);
+        if (nextCombos[0]?.code) {
+          setInspectedKeyCode(nextCombos[0].code);
+        }
+      }
       if (scrollTop && typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
-    [cancelTransitions, profileKey]
+    [activeProfile, atlasMode, cancelTransitions, profileKey]
+  );
+
+  const inspectPhysicalKey = useCallback(
+    (code: string) => {
+      if (!code || NON_INSPECTABLE_KEY_CODES.has(code)) return;
+      if (getModifierFromCode(code) !== null) return;
+
+      cancelTransitions();
+      playPracticeSound("tap", soundEnabledRef.current);
+      setInspectedKeyCode(code);
+      setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
+
+      const report = getRelatedBindingsForPhysicalKey({
+        profile: activeProfile,
+        code,
+        excludedSet,
+      });
+      const firstPool = report.primaryBindings.find((b) => b.inLearnPool);
+      if (firstPool) {
+        const alreadyOnKey = report.primaryBindings.some(
+          (b) => b.inLearnPool && b.commandId === inspectedItem.meta.command
+        );
+        if (!alreadyOnKey) {
+          setSelectedCommandId(firstPool.commandId);
+        }
+      }
+    },
+    [
+      activeProfile,
+      cancelTransitions,
+      excludedSet,
+      inspectedItem.meta.command,
+      profileKey,
+    ]
+  );
+
+  const switchAtlasMode = useCallback(
+    (nextMode: AtlasInteractionMode) => {
+      if (nextMode === atlasMode) return;
+      cancelTransitions();
+      setAtlasMode(nextMode);
+      setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
+      if (nextMode === "inspect") {
+        setInspectedKeyCode(inspectedItem.primary?.code ?? "Digit5");
+      } else {
+        setInspectedKeyCode(null);
+      }
+    },
+    [atlasMode, cancelTransitions, inspectedItem.primary?.code, profileKey]
+  );
+
+  const toggleStripExpanded = useCallback(() => {
+    setStripState((prev) => {
+      const same = prev.scopeKey === relatedScopeKey;
+      return {
+        scopeKey: relatedScopeKey,
+        expanded: same ? !prev.expanded : true,
+        showSystem: same ? prev.showSystem : false,
+        previewKey: same ? prev.previewKey : null,
+      };
+    });
+  }, [relatedScopeKey]);
+
+  const toggleStripSystem = useCallback(() => {
+    setStripState((prev) => {
+      const same = prev.scopeKey === relatedScopeKey;
+      const nextShow = same ? !prev.showSystem : true;
+      return {
+        scopeKey: relatedScopeKey,
+        expanded: same ? prev.expanded : false,
+        showSystem: nextShow,
+        previewKey: same && nextShow ? prev.previewKey : null,
+      };
+    });
+  }, [relatedScopeKey]);
+
+  const dismissInlinePreview = useCallback(() => {
+    setStripState((prev) =>
+      prev.previewKey === null ? prev : { ...prev, previewKey: null }
+    );
+  }, []);
+
+  const handleSelectRelatedBinding = useCallback(
+    (binding: RelatedKeyBinding) => {
+      if (binding.inLearnPool) {
+        selectAtlasCommand(binding.commandId);
+        return;
+      }
+      const key = getBindingKey(binding);
+      setStripState((prev) => {
+        const same = prev.scopeKey === relatedScopeKey;
+        const nextPreview =
+          same && prev.previewKey === key && atlasMode === "practice"
+            ? null
+            : key;
+        return {
+          scopeKey: relatedScopeKey,
+          expanded: same ? prev.expanded : false,
+          showSystem: same ? prev.showSystem : binding.isSystem || binding.isExcluded,
+          previewKey: nextPreview,
+        };
+      });
+    },
+    [atlasMode, relatedScopeKey, selectAtlasCommand]
   );
 
   const handleCategoryChange = useCallback(
@@ -512,9 +1081,13 @@ function LearnHubInner({
     [cancelTransitions, profileKey, selectedCombo]
   );
 
-  // Active typing handler for Single Keys
+  // Active typing handler for Single Keys (muscle-memory in Tập gõ, zero-error inspect in Tra phím)
   const handleAtlasInput = useCallback(
     (snapshot: InputSnapshot) => {
+      if (atlasMode === "inspect") {
+        inspectPhysicalKey(snapshot.code);
+        return;
+      }
       if (atlasTransitioningRef.current || inspectedItem.combos.length === 0) {
         return;
       }
@@ -597,7 +1170,7 @@ function LearnHubInner({
         });
       }
     },
-    [inspectedItem, profileKey, stepAtlasBy]
+    [atlasMode, inspectPhysicalKey, inspectedItem, profileKey, stepAtlasBy]
   );
 
   // Active typing handler for Combos
@@ -727,7 +1300,9 @@ function LearnHubInner({
   );
 
   const expectedCombos = useMemo(() => {
-    if (activeTab === "atlas") return inspectedItem.combos;
+    if (activeTab === "atlas") {
+      return atlasMode === "inspect" ? [] : inspectedItem.combos;
+    }
     if (activeTab === "combos" && !selectedCombo?.hasUnboundStep) {
       return activeComboStep?.combos ?? [];
     }
@@ -735,6 +1310,7 @@ function LearnHubInner({
   }, [
     activeComboStep,
     activeTab,
+    atlasMode,
     inspectedItem.combos,
     selectedCombo?.hasUnboundStep,
   ]);
@@ -760,13 +1336,15 @@ function LearnHubInner({
     else if (activeTab === "combos") stepComboBy(-1, true);
   }, [activeTab, stepAtlasBy, stepComboBy]);
 
+  const isAtlasInspect = activeTab === "atlas" && atlasMode === "inspect";
+
   const { stickyModifiers, clearStickyModifiers, handleVirtualKeyClick } =
     usePracticeInput({
       enabled: activeTab === "atlas" || activeTab === "combos",
       expectedCombos,
       onInput: handleActiveInput,
-      onArrowRight: handleNavRight,
-      onArrowLeft: handleNavLeft,
+      onArrowRight: isAtlasInspect ? undefined : handleNavRight,
+      onArrowLeft: isAtlasInspect ? undefined : handleNavLeft,
     });
 
   useLayoutEffect(() => {
@@ -809,29 +1387,31 @@ function LearnHubInner({
     return () => window.clearTimeout(timer);
   }, [activeTab, playingStepIdx, profileKey, selectedCombo]);
 
-  // Memoized keyboard highlight props — pass EMPTY_COMBOS during "correct"/"completed" flash
+  // Memoized keyboard highlight props — pass EMPTY_COMBOS during "correct"/"completed" flash or Tra phím inspect mode
   const atlasTargetCombos = useMemo(
     () =>
-      !inspectedItem.primary || activeAtlasFeedback.kind === "correct"
+      atlasMode === "inspect" ||
+      !inspectedItem.primary ||
+      activeAtlasFeedback.kind === "correct"
         ? EMPTY_COMBOS
         : [inspectedItem.primary],
-    [activeAtlasFeedback.kind, inspectedItem.primary]
+    [activeAtlasFeedback.kind, atlasMode, inspectedItem.primary]
   );
 
   const atlasCorrectCodes = useMemo(
     () =>
-      activeAtlasFeedback.kind === "correct"
+      atlasMode === "practice" && activeAtlasFeedback.kind === "correct"
         ? expandComboCodes(activeAtlasFeedback.matched)
         : EMPTY_STRING_SET,
-    [activeAtlasFeedback]
+    [activeAtlasFeedback, atlasMode]
   );
 
   const atlasWrongCodes = useMemo(
     () =>
-      activeAtlasFeedback.kind === "wrong"
+      atlasMode === "practice" && activeAtlasFeedback.kind === "wrong"
         ? new Set([activeAtlasFeedback.pressedCode])
         : EMPTY_STRING_SET,
-    [activeAtlasFeedback]
+    [activeAtlasFeedback, atlasMode]
   );
 
   const comboStepBadges = useMemo(() => {
@@ -930,13 +1510,20 @@ function LearnHubInner({
 
   const activeConflict =
     activeTab === "atlas"
-      ? inspectedItem.primary?.browserConflict
+      ? atlasMode === "practice"
+        ? inspectedItem.primary?.browserConflict
+        : undefined
       : activeTab === "combos" && !selectedCombo?.hasUnboundStep
         ? activeComboStep?.primary?.browserConflict
         : undefined;
 
   const handleAtlasKeyClick = useCallback(
     (code: string, isMouse?: boolean, mouseButton?: number) => {
+      if (atlasMode === "inspect") {
+        inspectPhysicalKey(code);
+        return;
+      }
+
       const isModifierKey = !isMouse && getModifierFromCode(code) !== null;
       const isCurrentTarget = inspectedItem.combos.some((c) =>
         isMouse
@@ -972,8 +1559,10 @@ function LearnHubInner({
       }
     },
     [
+      atlasMode,
       device.inputModality,
       handleVirtualKeyClick,
+      inspectPhysicalKey,
       inspectedItem.combos,
       learnItems,
       selectAtlasCommand,
@@ -998,9 +1587,10 @@ function LearnHubInner({
     : null;
 
   return (
-    <div className="space-y-2.5 sm:space-y-4">
+    <div className="space-y-2 sm:space-y-3">
       {/* === UNIFIED 1-ROW HUD TOOLBAR (Reusing SSOT ArenaControlsBar!) === */}
-      <ArenaControlsBar
+      <div className="space-y-1.5">
+        <ArenaControlsBar
         showKeyboardLock={activeTab !== "settings"}
         activeConflict={activeConflict}
         leftSlot={
@@ -1063,14 +1653,68 @@ function LearnHubInner({
             </div>
 
             {activeTab === "atlas" && (
-              <PillSelect
-                ariaLabel="Lọc theo nhóm phím"
-                value={effectiveCategory}
-                options={categoryOptions}
-                onChange={(id) =>
-                  handleCategoryChange(id as TacticalCategoryId | "all")
-                }
-              />
+              <>
+                <PillSelect
+                  ariaLabel="Lọc theo nhóm phím"
+                  value={effectiveCategory}
+                  options={categoryOptions}
+                  onChange={(id) =>
+                    handleCategoryChange(id as TacticalCategoryId | "all")
+                  }
+                />
+                <div
+                  role="group"
+                  aria-label="Chế độ học phím đơn"
+                  className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-border bg-background/75 p-0.5"
+                >
+                  <AppTooltip
+                    triggerClassName="inline-flex h-full"
+                    content="Tập gõ: bấm đúng phím sáng vàng để ghi nhớ cơ bắp"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={atlasMode === "practice"}
+                      onClick={() => switchAtlasMode("practice")}
+                      className={cn(
+                        "touch-key inline-flex h-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        atlasMode === "practice"
+                          ? "bg-amber-500 text-slate-950 shadow-xs"
+                          : "text-muted hover:text-foreground"
+                      )}
+                    >
+                      <HugeiconsIcon
+                        icon={KeyboardIcon}
+                        size={13}
+                        strokeWidth={2.1}
+                      />
+                      <span>Tập gõ</span>
+                    </button>
+                  </AppTooltip>
+                  <AppTooltip
+                    triggerClassName="inline-flex h-full"
+                    content="Tra phím: bấm hoặc click phím bất kỳ để xem toàn bộ tổ hợp (thường, ×2, Ctrl, Shift, Alt, Lưới) gắn trên phím đó"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={atlasMode === "inspect"}
+                      onClick={() => switchAtlasMode("inspect")}
+                      className={cn(
+                        "touch-key inline-flex h-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        atlasMode === "inspect"
+                          ? "bg-amber-500 text-slate-950 shadow-xs"
+                          : "text-muted hover:text-foreground"
+                      )}
+                    >
+                      <HugeiconsIcon
+                        icon={Search01Icon}
+                        size={13}
+                        strokeWidth={2.1}
+                      />
+                      <span>Tra phím</span>
+                    </button>
+                  </AppTooltip>
+                </div>
+              </>
             )}
 
             {activeTab === "combos" && selectedCombo && (
@@ -1240,148 +1884,259 @@ function LearnHubInner({
           <ProgressBar.Fill />
         </ProgressBar.Track>
       </ProgressBar>
+      </div>
 
       {/* === SUB-MODE 1: ACTIVE GUIDED SINGLE-KEY ARENA === */}
       {activeTab === "atlas" && (
         <>
-          <ArenaStage
-            tone={
-              activeAtlasFeedback.kind === "correct"
-                ? "correct"
-                : activeAtlasFeedback.kind === "wrong"
-                  ? "wrong"
-                  : activeAtlasFeedback.kind === "awaiting-double-tap"
-                    ? "double-tap"
-                    : "idle"
-            }
-            iconSrc={inspectedItem.meta.icon}
-            iconAlt={inspectedItem.meta.nameVi}
-            title={inspectedItem.meta.nameVi}
-            subtitle={inspectedItem.meta.nameEn}
-            note={inspectedItem.meta.valdemarNoteVi}
-            feedback={
-              <div className="flex flex-col items-center justify-center gap-1 text-xs">
-                {inspectedItem.combos.length === 0 ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/12 px-3 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
-                    <HugeiconsIcon icon={Alert02Icon} size={13} />
-                    Phím này chưa được gán trong hồ sơ .rkp hiện tại — bấm → để chuyển phím khác.
+          {isInspectEmptyKey ? (
+            <ArenaStage
+              compact
+              tone="idle"
+              eyebrow={
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                  Tra phím · Phím trống
+                </span>
+              }
+              title={`Phím ${relatedKeyReport.keyLabel} — Phím trống`}
+              subtitle={`Chưa được gán lệnh nào trong hồ sơ ${activeProfile.name}`}
+              note="Bạn có thể tận dụng phím này để gán thêm phím tắt tùy chỉnh trong AOE4 hoặc mở mục Kiểm tra để lọc toàn bộ phím trống."
+              feedback={
+                <span className="text-xs text-muted">
+                  {isTouch
+                    ? "Chạm phím khác trên bàn phím ảo bên dưới để tiếp tục tra cứu."
+                    : "Bấm hoặc click phím bất kỳ bên dưới để xem tất cả phím tắt gắn trên phím đó."}
+                </span>
+              }
+            >
+              <KeycapBadge
+                tokens={[relatedKeyReport.keyLabel]}
+                size="lg"
+                tone="success"
+              />
+            </ArenaStage>
+          ) : inspectStageBinding ? (
+            <ArenaStage
+              compact
+              tone="idle"
+              eyebrow={
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                      inspectStageBinding.isGrid
+                        ? "border-sky-400/50 bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                        : "border-border bg-surface-secondary text-muted"
+                    )}
+                  >
+                    {inspectStageBinding.isGrid
+                      ? "Lưới 3×5"
+                      : "Phím hệ thống / Đang ẩn"}
+                  </span>
+                  {inspectStageBinding.isGrid && (
+                    <Link
+                      href="/grid"
+                      className="text-[11px] font-bold text-amber-600 hover:underline dark:text-amber-400"
+                    >
+                      Mở Lưới 3×5 →
+                    </Link>
+                  )}
+                </span>
+              }
+              iconSrc={inspectStageBinding.icon}
+              iconAlt={inspectStageBinding.nameVi}
+              title={inspectStageBinding.nameVi}
+              subtitle={inspectStageBinding.nameEn}
+              note={inspectStageBinding.valdemarNoteVi}
+              feedback={
+                <span className="text-xs text-muted">
+                  {isTouch
+                    ? "Chạm phím khác bên dưới để tra cứu hoặc chuyển Tập gõ để luyện phản xạ."
+                    : "Bấm phím bất kỳ hoặc chọn lệnh khác trong dải phím bên dưới."}
+                </span>
+              }
+            >
+              <KeycapBadge
+                combo={inspectStageBinding.combo}
+                size="lg"
+                tone={inspectStageBinding.isGrid ? "accent" : "muted"}
+              />
+            </ArenaStage>
+          ) : (
+            <ArenaStage
+              compact
+              tone={
+                atlasMode === "inspect"
+                  ? "idle"
+                  : activeAtlasFeedback.kind === "correct"
+                    ? "correct"
+                    : activeAtlasFeedback.kind === "wrong"
+                      ? "wrong"
+                      : activeAtlasFeedback.kind === "awaiting-double-tap"
+                        ? "double-tap"
+                        : "idle"
+              }
+              iconSrc={inspectedItem.meta.icon}
+              iconAlt={inspectedItem.meta.nameVi}
+              title={inspectedItem.meta.nameVi}
+              subtitle={inspectedItem.meta.nameEn}
+              note={inspectedItem.meta.valdemarNoteVi}
+              feedback={
+                atlasMode === "inspect" ? (
+                  <span className="text-xs text-muted">
+                    {isTouch
+                      ? "Chế độ Tra phím: chạm phím bất kỳ bên dưới để xem tất cả phím tắt gắn trên phím đó."
+                      : "Chế độ Tra phím: bấm hoặc click phím bất kỳ bên dưới để xem tất cả phím tắt gắn trên phím đó."}
                   </span>
                 ) : (
-                  <>
-                    {activeAtlasFeedback.kind === "idle" && (
-                      <span className="text-muted">
-                        {inspectedItem.primary?.doubleTap
-                          ? isTouch
-                            ? "Chạm đúp 2 lần phím sáng vàng bên dưới..."
-                            : "Bấm đúp 2 lần phím sáng vàng trên bàn phím..."
-                          : inspectedItem.primary?.isMouse
-                            ? isTouch
-                              ? "Chạm M4 / M5 sáng vàng bên dưới..."
-                              : "Bấm nút hông chuột hoặc click M4 / M5 bên dưới..."
-                            : isTouch
-                              ? "Chạm phím sáng vàng bên dưới để ghi nhớ cơ bắp..."
-                              : "Bấm phím sáng vàng trên bàn phím để ghi nhớ cơ bắp..."}
+                  <div className="flex flex-col items-center justify-center gap-1 text-xs">
+                    {inspectedItem.combos.length === 0 ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/12 px-3 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                        <HugeiconsIcon icon={Alert02Icon} size={13} />
+                        Phím này chưa được gán trong hồ sơ .rkp hiện tại — bấm → để chuyển phím khác.
                       </span>
-                    )}
-                    {activeAtlasFeedback.kind === "awaiting-double-tap" && (
-                      <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-0.5 font-bold text-sky-400">
-                        Bấm đúp (1/2) — thêm 1 lần nữa!
-                      </span>
-                    )}
-                    {activeAtlasFeedback.kind === "correct" && (
-                      <span className="inline-flex items-center gap-1.5 font-bold text-emerald-500">
-                        <HugeiconsIcon
-                          icon={CheckmarkCircle02Icon}
-                          size={16}
-                          strokeWidth={2.2}
-                        />
-                        Chính xác! Chuyển sang phím tiếp theo...
-                      </span>
-                    )}
-                    {activeAtlasFeedback.kind === "wrong" && (
+                    ) : (
                       <>
-                        <span className="inline-flex flex-wrap items-center justify-center gap-1.5 font-bold text-rose-500">
-                          <HugeiconsIcon
-                            icon={CancelCircleIcon}
-                            size={16}
-                            strokeWidth={2.2}
-                          />
-                          Nhầm{" "}
-                          <code className="rounded bg-rose-500/15 px-1 font-mono">
-                            {activeAtlasFeedback.pressedLabel}
-                          </code>{" "}
-                          —{" "}
-                          {isTouch
-                            ? "chạm lại đúng phím sáng vàng!"
-                            : "bấm lại đúng phím sáng vàng!"}
-                        </span>
-                        <MissingModifierHint
-                          missingModifiers={activeAtlasFeedback.missingModifiers}
-                          targetCombo={inspectedItem.primary}
-                          isTouch={isTouch}
-                        />
-                        {atlasMissCount >= 2 && (
-                          <span className="text-[11px] font-medium text-amber-500">
-                            {isTouch ? (
-                              "Chạm trực tiếp phím sáng vàng bên dưới hoặc bấm → để bỏ qua."
-                            ) : (
-                              <>
-                                Click trực tiếp phím sáng vàng bên dưới hoặc nhấn{" "}
-                                <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px]">
-                                  →
-                                </kbd>{" "}
-                                để bỏ qua.
-                              </>
-                            )}
+                        {activeAtlasFeedback.kind === "idle" && (
+                          <span className="text-muted">
+                            {inspectedItem.primary?.doubleTap
+                              ? isTouch
+                                ? "Chạm đúp 2 lần phím sáng vàng bên dưới..."
+                                : "Bấm đúp 2 lần phím sáng vàng trên bàn phím..."
+                              : inspectedItem.primary?.isMouse
+                                ? isTouch
+                                  ? "Chạm M4 / M5 sáng vàng bên dưới..."
+                                  : "Bấm nút hông chuột hoặc click M4 / M5 bên dưới..."
+                                : isTouch
+                                  ? "Chạm phím sáng vàng bên dưới để ghi nhớ cơ bắp..."
+                                  : "Bấm phím sáng vàng trên bàn phím để ghi nhớ cơ bắp..."}
                           </span>
+                        )}
+                        {activeAtlasFeedback.kind === "awaiting-double-tap" && (
+                          <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-0.5 font-bold text-sky-400">
+                            Bấm đúp (1/2) — thêm 1 lần nữa!
+                          </span>
+                        )}
+                        {activeAtlasFeedback.kind === "correct" && (
+                          <span className="inline-flex items-center gap-1.5 font-bold text-emerald-500">
+                            <HugeiconsIcon
+                              icon={CheckmarkCircle02Icon}
+                              size={16}
+                              strokeWidth={2.2}
+                            />
+                            Chính xác! Chuyển sang phím tiếp theo...
+                          </span>
+                        )}
+                        {activeAtlasFeedback.kind === "wrong" && (
+                          <>
+                            <span className="inline-flex flex-wrap items-center justify-center gap-1.5 font-bold text-rose-500">
+                              <HugeiconsIcon
+                                icon={CancelCircleIcon}
+                                size={16}
+                                strokeWidth={2.2}
+                              />
+                              Nhầm{" "}
+                              <code className="rounded bg-rose-500/15 px-1 font-mono">
+                                {activeAtlasFeedback.pressedLabel}
+                              </code>{" "}
+                              —{" "}
+                              {isTouch
+                                ? "chạm lại đúng phím sáng vàng!"
+                                : "bấm lại đúng phím sáng vàng!"}
+                            </span>
+                            <MissingModifierHint
+                              missingModifiers={activeAtlasFeedback.missingModifiers}
+                              targetCombo={inspectedItem.primary}
+                              isTouch={isTouch}
+                            />
+                            {atlasMissCount >= 2 && (
+                              <span className="text-[11px] font-medium text-amber-500">
+                                {isTouch ? (
+                                  "Chạm trực tiếp phím sáng vàng bên dưới hoặc bấm → để bỏ qua."
+                                ) : (
+                                  <>
+                                    Click trực tiếp phím sáng vàng bên dưới hoặc nhấn{" "}
+                                    <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px]">
+                                      →
+                                    </kbd>{" "}
+                                    để bỏ qua.
+                                  </>
+                                )}
+                              </span>
+                            )}
+                          </>
                         )}
                       </>
                     )}
-                  </>
-                )}
+                  </div>
+                )
+              }
+            >
+              {/* Always-Visible Target Keycap + Step Nav */}
+              <div className="flex items-center gap-2.5">
+                <AppTooltip content="Phím trước (←)">
+                  <button
+                    type="button"
+                    onClick={() => stepAtlasBy(-1, true)}
+                    aria-label="Phím trước"
+                    className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
+                  </button>
+                </AppTooltip>
+
+                <KeycapBadge
+                  combo={inspectedItem.primary}
+                  size="lg"
+                  tone={
+                    atlasMode === "practice" &&
+                    activeAtlasFeedback.kind === "correct"
+                      ? "success"
+                      : "accent"
+                  }
+                />
+
+                <AppTooltip content="Bỏ qua (→)">
+                  <button
+                    type="button"
+                    onClick={() => stepAtlasBy(1, true)}
+                    aria-label="Bỏ qua"
+                    className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={16} />
+                  </button>
+                </AppTooltip>
               </div>
-            }
-          >
-            {/* Always-Visible Target Keycap + Step Nav */}
-            <div className="flex items-center gap-2.5">
-              <AppTooltip content="Phím trước (←)">
-                <button
-                  type="button"
-                  onClick={() => stepAtlasBy(-1, true)}
-                  aria-label="Phím trước"
-                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
-                </button>
-              </AppTooltip>
+            </ArenaStage>
+          )}
 
-              <KeycapBadge
-                combo={inspectedItem.primary}
-                size="lg"
-                tone={
-                  activeAtlasFeedback.kind === "correct" ? "success" : "accent"
-                }
-              />
-
-              <AppTooltip content="Bỏ qua (→)">
-                <button
-                  type="button"
-                  onClick={() => stepAtlasBy(1, true)}
-                  aria-label="Bỏ qua"
-                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <HugeiconsIcon icon={ArrowRight01Icon} size={16} />
-                </button>
-              </AppTooltip>
-            </div>
-          </ArenaStage>
+          {/* Compact 1-Row Related Hotkeys Strip (always in Tra phím, auto when >= 2 bindings in Tập gõ) */}
+          {showRelatedStrip && (
+            <RelatedKeysStrip
+              report={relatedKeyReport}
+              mode={atlasMode}
+              activeCommandId={inspectedItem.meta.command}
+              activePreviewKey={
+                atlasMode === "inspect" && inspectStageBinding
+                  ? getBindingKey(inspectStageBinding)
+                  : effectivePreviewKey
+              }
+              expanded={effectiveStripExpanded}
+              showSystem={effectiveShowSystem}
+              onToggleExpanded={toggleStripExpanded}
+              onToggleSystem={toggleStripSystem}
+              onSelectBinding={handleSelectRelatedBinding}
+              onDismissInlinePreview={dismissInlinePreview}
+            />
+          )}
 
           {/* Responsive Keyboard / Tactical Touch Pad anchored directly to the Arena */}
           <ResponsiveKeyboardSurface
             targetCombos={atlasTargetCombos}
             correctCodes={atlasCorrectCodes}
             wrongCodes={atlasWrongCodes}
-            latchedModifiers={stickyModifiers}
+            selectedKeyCode={atlasMode === "inspect" ? activePhysicalCode : null}
+            latchedModifiers={atlasMode === "practice" ? stickyModifiers : undefined}
             showZoneColors
             showValdemarHints
             onKeyClick={handleAtlasKeyClick}

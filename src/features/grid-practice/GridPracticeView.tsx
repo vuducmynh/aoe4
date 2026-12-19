@@ -907,7 +907,7 @@ function GridPracticeInner() {
   const hideSecondaryLabel = preferences.hintLevel === "hide" && !reveal;
 
   return (
-    <div className="flex flex-1 flex-col justify-between gap-4">
+    <div className="flex flex-col gap-2.5 sm:gap-3">
       {/* Sleek 1-Row HUD Bar using PillSelect (Zero raw <select>!) */}
       <ArenaControlsBar
         hintLevel={preferences.hintLevel}
@@ -985,7 +985,7 @@ function GridPracticeInner() {
 
       {/* Empty State when chosen civ genuinely lacks the selected building (e.g. Mongols + University) */}
       {!currentTarget && (
-        <div className="mx-auto my-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-border bg-surface/90 p-6 text-center shadow-sm">
+        <div className="mx-auto my-6 flex max-w-md flex-col items-center gap-3 rounded-2xl border border-border bg-surface/90 p-6 text-center shadow-sm">
           <p className="text-sm font-bold text-foreground">
             {activeCiv.nameVi} không có bảng lệnh này trong AOE4
           </p>
@@ -1004,20 +1004,20 @@ function GridPracticeInner() {
 
       {/* Open Split Stage: Target Focus + Authentic 3×5 Command Card */}
       {currentTarget && (
-        <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 items-center gap-2.5 sm:gap-3 lg:grid-cols-12">
           <ArenaStage
+            compact
             tone={stageTone}
             iconSrc={currentTarget.slot.icon}
             iconAlt={currentTarget.slot.nameVi}
             eyebrow={
               blindBuildStep0
-                ? "Xây dựng Đời I–IV · Chọn Menu Đời trên thẻ Dân làng"
+                ? "Xây dựng Đời I–IV · Chọn Menu Đời"
                 : `${currentTarget.contextNameVi} · Đời ${currentTarget.slot.age}`
             }
             title={currentTarget.slot.nameVi}
             subtitle={currentTarget.slot.nameEn}
             note={currentTarget.contextNoteVi}
-            compact={device.hideGridKeyboard}
             className="lg:col-span-7"
             feedback={
               <>
@@ -1085,7 +1085,7 @@ function GridPracticeInner() {
             }
           >
             {/* Steps */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               {currentTarget.steps.map((s, idx) => {
                 const done = status === "correct" || idx < stepIdx;
                 const active = status !== "correct" && idx === stepIdx;
@@ -1101,17 +1101,17 @@ function GridPracticeInner() {
                     : s.labelVi;
 
                 return (
-                  <div key={idx} className="flex items-center gap-1.5">
+                  <div key={idx} className="flex items-center gap-1">
                     {idx > 0 && (
                       <HugeiconsIcon
                         icon={ArrowRight01Icon}
-                        size={14}
+                        size={13}
                         className="text-muted"
                       />
                     )}
                     <div
                       className={cn(
-                        "flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold",
+                        "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold",
                         done
                           ? "border-emerald-400 bg-emerald-500/15 text-emerald-500"
                           : active
@@ -1144,7 +1144,7 @@ function GridPracticeInner() {
                   type="button"
                   onClick={onArrowRight}
                   aria-label="Bỏ qua"
-                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg text-muted hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="touch-key inline-flex h-7 w-7 shrink-0 items-center justify-center whitespace-nowrap rounded-lg text-muted hover:bg-surface-secondary hover:text-foreground sm:h-8 sm:w-8 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <HugeiconsIcon icon={ArrowRight01Icon} size={15} />
                 </button>
@@ -1152,7 +1152,7 @@ function GridPracticeInner() {
             </div>
           </ArenaStage>
 
-          <div className="space-y-2.5 lg:col-span-5">
+          <div className="space-y-2 lg:col-span-5">
             {/* Phone Portrait Touch Multi-Step Prefix Bar (Trigger + Secondary Y Panel) */}
             {showPhonePrefixBar && currentStep && (
               <div className="rounded-2xl border border-border bg-surface/95 p-2.5 shadow-sm">

@@ -34,7 +34,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Chọn Dân làng nhàn rỗi",
     nameEn: "Cycle through idle economic units",
     category: "tc-eco",
-    icon: "/assets/aoe4/units/villager.png",
+    icon: "/assets/aoe4/hud/idle-villager.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Đặt ngay góc trên phím Tab (` / ~), rất dễ với tới. Mục DUY NHẤT Valdemar để 'Chọn và định tâm camera' để nhảy thẳng tới giao việc ngay.",
@@ -196,6 +196,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Tất cả nhà quân (Cắm Rally Point)",
     nameEn: "Select all military production buildings",
     category: "macro-fkeys",
+    icon: "/assets/aoe4/hud/military-buildings.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Valdemar không dùng F1 để duyệt từng nhà quân, mà chỉ bấm F1 + chuột phải đặt chung Điểm tập kết (Rally Point) cho mọi nhà quân.",
@@ -208,6 +209,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Tất cả công trình kinh tế (Nâng cấp)",
     nameEn: "Select all economy buildings",
     category: "macro-fkeys",
+    icon: "/assets/aoe4/hud/economy-buildings.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "F2 rồi bấm Tab duyệt nhanh Nhà xay lương, Trại đốn gỗ, Trại khai thác để nâng cấp kinh tế không cần quay camera về nhà.",
@@ -220,6 +222,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Tất cả công trình công nghệ (Lò rèn/Đại học)",
     nameEn: "Select all technology buildings",
     category: "macro-fkeys",
+    icon: "/assets/aoe4/buildings/university.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "F3 + Tab duyệt nhanh Lò rèn, Đại học để bấm nâng cấp công/giáp tức thì giữa trận.",
@@ -325,7 +328,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Tất cả Hải quân",
     nameEn: "Select all naval military units",
     category: "army-select",
-    icon: "/assets/aoe4/units/galley.png",
+    icon: "/assets/aoe4/hud/all-naval-military.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Nằm trên cùng cột trái Ctrl+Q / Ctrl+A / Ctrl+Z — một động tác ngón út thẳng hàng cực tự nhiên để gọi toàn bộ tàu chiến.",
@@ -338,6 +341,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Chọn toàn bộ quân đội",
     nameEn: "Select all military units",
     category: "army-select",
+    icon: "/assets/aoe4/hud/all-military.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Ctrl+A nằm giữa bộ ba thẳng hàng cột trái (Q–A–Z), gọi tức thì toàn bộ quân đội khi dồn tổng lực hoặc phòng thủ khẩn.",
@@ -390,6 +394,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Nhảy tới báo động bị tấn công",
     nameEn: "Focus on last attack notification",
     category: "queue-reaction",
+    icon: "/assets/aoe4/hud/event-alert.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Phím Space dưới ngón cái: nghe tiếng kèn báo bị tập kích là gõ Space nhảy thẳng camera tới hiện trường.",
@@ -402,6 +407,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Hủy 1 mục cuối hàng đợi",
     nameEn: "Cancel last item in production queue",
     category: "queue-reaction",
+    icon: "/assets/aoe4/abilities/cancel.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Đầu ngón cái từ Space chạm thẳng lên B để rút bớt 1 dân/lính đang xếp hàng lấy lại tài nguyên tối ưu lên đời.",
@@ -414,6 +420,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Hủy toàn bộ hàng đợi sản xuất",
     nameEn: "Cancel all items in all production queues of selected buildings",
     category: "queue-reaction",
+    icon: "/assets/aoe4/abilities/cancel.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Từ B lướt nhẹ đầu ngón cái sang N để hủy sạch hàng đợi của toàn bộ nhà đang chọn.",
@@ -450,6 +457,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Đổi kích thước Bản đồ mini",
     nameEn: "Change Minimap Size",
     category: "queue-reaction",
+    icon: "/assets/aoe4/hud/minimap-zoom.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Phím M phóng to/thu nhỏ minimap nhanh khi đánh đồng đội bản đồ rộng.",
@@ -617,6 +625,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Đổi chế độ màu theo đội",
     nameEn: "Toggle team-based or unique player colors",
     category: "queue-reaction",
+    icon: "/assets/aoe4/hud/team-colors.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Phím Page Up chuyển đổi nhanh giữa màu riêng từng người chơi và màu Theo đội (Xanh/Đỏ).",
