@@ -182,15 +182,19 @@ export const KeycapButton = memo(function KeycapButton({
         ? "text-white/90"
         : "opacity-75";
 
-  const showCtrlPrefix =
-    variant !== "compact" && showValdemarHints && Boolean(hint) && hintRequiresCtrl;
+  const showCtrlDot =
+    variant !== "compact" &&
+    showValdemarHints &&
+    Boolean(hint) &&
+    hintRequiresCtrl &&
+    !isDoubleTap;
 
-  const ctrlPrefixColorClass =
+  const ctrlDotColorClass =
     isMainTarget && !dimTargetHint
-      ? "text-slate-900/75"
+      ? "bg-slate-900/55"
       : isWrong || (isCorrect && !isLatched && !isModTarget)
-        ? "text-white/85"
-        : "text-emerald-600 dark:text-emerald-400";
+        ? "bg-white/85"
+        : "bg-emerald-400";
 
   const labelClass =
     variant === "compact"
@@ -263,19 +267,17 @@ export const KeycapButton = memo(function KeycapButton({
         compactLatch={variant === "compact"}
       />
 
-      <span className={labelClass}>
-        {showCtrlPrefix && (
-          <span
-            className={cn(
-              "mr-[1px] hidden @[680px]:inline text-[7.5px] font-bold tracking-tighter",
-              ctrlPrefixColorClass
-            )}
-          >
-            Ctrl+
-          </span>
-        )}
-        {label}
-      </span>
+      {showCtrlDot && (
+        <span
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute top-1 left-1 hidden @[680px]:block h-1.5 w-1.5 rounded-full",
+            ctrlDotColorClass
+          )}
+        />
+      )}
+
+      <span className={labelClass}>{label}</span>
 
       {variant !== "compact" && showValdemarHints && hint && (
         <span className={hintClass}>{hint}</span>
