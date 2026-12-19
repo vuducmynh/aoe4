@@ -46,7 +46,7 @@ const TOUCH_CLICK_GUARD_MS = 450;
 
 /**
  * Maps physical key codes to their Valdemar default COMMANDS_CATALOG entry + display combo
- * so hovering a keycap in Learn / Answer Review mode expands terse hints ("^Dân gỗ", "Xưởng CT")
+ * so hovering a keycap in Learn / Answer Review mode expands terse hints ("Dân gỗ", "Xưởng CT")
  * into full Vietnamese + English command names with zero per-key React Aria overhead.
  */
 const VALDEMAR_KEY_COMMAND_MAP: Readonly<
@@ -727,6 +727,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         code={spec.code}
         label={spec.label}
         hint={customHints?.[spec.code] ?? spec.valdemarHint}
+        hintRequiresCtrl={Boolean(spec.valdemarCtrl && !customHints?.[spec.code])}
         zone={spec.zone}
         widthU={widthU}
         variant="tkl"
@@ -802,6 +803,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         code={spec.code}
         label={spec.label}
         hint={customHints?.[spec.code] ?? spec.valdemarHint}
+        hintRequiresCtrl={Boolean(spec.valdemarCtrl && !customHints?.[spec.code])}
         zone={spec.zone}
         widthU={widthU}
         variant="compact"

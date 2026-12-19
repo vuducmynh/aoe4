@@ -79,6 +79,7 @@ export interface KeycapButtonProps {
   code: string;
   label: string;
   hint?: string;
+  hintRequiresCtrl?: boolean;
   zone?: ValdemarKeyZone;
   widthU?: number;
   variant: "tkl" | "compact";
@@ -112,6 +113,7 @@ export const KeycapButton = memo(function KeycapButton({
   code,
   label,
   hint,
+  hintRequiresCtrl = false,
   zone = "neutral",
   widthU,
   variant,
@@ -179,6 +181,16 @@ export const KeycapButton = memo(function KeycapButton({
       : isWrong || (isCorrect && !isLatched && !isModTarget)
         ? "text-white/90"
         : "opacity-75";
+
+  const showCtrlPrefix =
+    variant !== "compact" && showValdemarHints && Boolean(hint) && hintRequiresCtrl;
+
+  const ctrlPrefixColorClass =
+    isMainTarget && !dimTargetHint
+      ? "text-slate-900/75"
+      : isWrong || (isCorrect && !isLatched && !isModTarget)
+        ? "text-white/85"
+        : "text-emerald-600 dark:text-emerald-400";
 
   const labelClass =
     variant === "compact"
@@ -251,7 +263,19 @@ export const KeycapButton = memo(function KeycapButton({
         compactLatch={variant === "compact"}
       />
 
-      <span className={labelClass}>{label}</span>
+      <span className={labelClass}>
+        {showCtrlPrefix && (
+          <span
+            className={cn(
+              "mr-[1px] hidden @[680px]:inline text-[7.5px] font-bold tracking-tighter",
+              ctrlPrefixColorClass
+            )}
+          >
+            Ctrl+
+          </span>
+        )}
+        {label}
+      </span>
 
       {variant !== "compact" && showValdemarHints && hint && (
         <span className={hintClass}>{hint}</span>

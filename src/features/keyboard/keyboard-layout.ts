@@ -22,6 +22,8 @@ export interface KeyboardKeySpec {
   zone?: ValdemarKeyZone;
   /** Short Vietnamese hint shown in Learn / Answer Review mode */
   valdemarHint?: string;
+  /** True when the Valdemar hint belongs to Ctrl+<key> (not the bare key) */
+  valdemarCtrl?: boolean;
 }
 
 /**
@@ -68,8 +70,8 @@ export const MAIN_KEYBOARD_ROWS: KeyboardKeySpec[][] = [
   // Row 2: QWERTY (total = 15u)
   [
     { code: "Tab", label: "Tab", width: 1.5, zone: "left-ctrl", valdemarHint: "Đổi tab" },
-    { code: "KeyQ", label: "Q", width: 1, zone: "grid-core", valdemarHint: "^Hải quân" },
-    { code: "KeyW", label: "W", width: 1, zone: "grid-core", valdemarHint: "^Dân gỗ" },
+    { code: "KeyQ", label: "Q", width: 1, zone: "grid-core", valdemarHint: "Hải quân", valdemarCtrl: true },
+    { code: "KeyW", label: "W", width: 1, zone: "grid-core", valdemarHint: "Dân gỗ", valdemarCtrl: true },
     { code: "KeyE", label: "E", width: 1, zone: "grid-core" },
     { code: "KeyR", label: "R", width: 1, zone: "grid-core" },
     { code: "KeyT", label: "T", width: 1, zone: "grid-core" },
@@ -85,11 +87,11 @@ export const MAIN_KEYBOARD_ROWS: KeyboardKeySpec[][] = [
   // Row 3: ASDFG (total = 15u)
   [
     { code: "CapsLock", label: "Caps", width: 1.75, zone: "left-ctrl", valdemarHint: "Thầy tu" },
-    { code: "KeyA", label: "A", width: 1, zone: "grid-core", valdemarHint: "^Toàn quân" },
-    { code: "KeyS", label: "S", width: 1, zone: "grid-core", valdemarHint: "^Dân đá" },
+    { code: "KeyA", label: "A", width: 1, zone: "grid-core", valdemarHint: "Toàn quân", valdemarCtrl: true },
+    { code: "KeyS", label: "S", width: 1, zone: "grid-core", valdemarHint: "Dân đá", valdemarCtrl: true },
     { code: "KeyD", label: "D", width: 1, zone: "grid-core" },
-    { code: "KeyF", label: "F", width: 1, zone: "grid-core", valdemarHint: "^Dân thực" },
-    { code: "KeyG", label: "G", width: 1, zone: "grid-core", valdemarHint: "^Dân vàng" },
+    { code: "KeyF", label: "F", width: 1, zone: "grid-core", valdemarHint: "Dân thực", valdemarCtrl: true },
+    { code: "KeyG", label: "G", width: 1, zone: "grid-core", valdemarHint: "Dân vàng", valdemarCtrl: true },
     { code: "KeyH", label: "H", width: 1, zone: "neutral" },
     { code: "KeyJ", label: "J", width: 1, zone: "neutral" },
     { code: "KeyK", label: "K", width: 1, zone: "neutral" },
@@ -101,7 +103,7 @@ export const MAIN_KEYBOARD_ROWS: KeyboardKeySpec[][] = [
   // Row 4: ZXCV (total = 15u)
   [
     { code: "ShiftLeft", label: "Shift", width: 2.25, zone: "left-ctrl" },
-    { code: "KeyZ", label: "Z", width: 1, zone: "grid-core", valdemarHint: "^Quân rỗi" },
+    { code: "KeyZ", label: "Z", width: 1, zone: "grid-core", valdemarHint: "Quân rỗi", valdemarCtrl: true },
     { code: "KeyX", label: "X", width: 1, zone: "grid-core" },
     { code: "KeyC", label: "C", width: 1, zone: "grid-core" },
     { code: "KeyV", label: "V", width: 1, zone: "grid-core" },
