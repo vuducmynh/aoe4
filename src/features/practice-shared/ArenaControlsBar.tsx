@@ -120,7 +120,7 @@ export function ArenaControlsBar({
               content={
                 isFullscreen
                   ? isLocked
-                    ? "Đang toàn màn hình & khóa phím trình duyệt — bấm hoặc nhấn Esc để thoát"
+                    ? "Đang toàn màn hình & khóa phím trình duyệt — bấm để thoát hoặc nhấn giữ Esc"
                     : "Đang toàn màn hình — bấm hoặc nhấn Esc để thoát"
                   : "Bật Toàn màn hình & khóa phím trình duyệt (chặn Ctrl+W đóng tab, F1–F12)"
               }

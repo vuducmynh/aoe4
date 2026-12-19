@@ -21,6 +21,7 @@ const AOE4_LOCK_KEYS = [
   "Backquote",
   "PageUp",
   "PageDown",
+  "Escape",
   "F1",
   "F2",
   "F3",
@@ -42,8 +43,8 @@ export function supportsKeyboardLock(): boolean {
 }
 
 /**
- * Enters Fullscreen + locks browser-reserved keys (Ctrl+W, Ctrl+Tab, F1-F12)
- * using the Chromium Keyboard Lock API — leaving Escape free to exit fullscreen cleanly.
+ * Enters Fullscreen + locks browser-reserved keys (Ctrl+W, Ctrl+Tab, F1-F12, Escape)
+ * using the Chromium Keyboard Lock API (hold Esc or click Exit button to leave fullscreen).
  */
 export async function enableArenaKeyboardLock(): Promise<{
   fullscreen: boolean;

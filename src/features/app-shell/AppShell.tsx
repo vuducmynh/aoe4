@@ -149,7 +149,7 @@ function FullscreenExitButton() {
     <AppTooltip
       content={
         isLocked
-          ? "Đang Toàn màn hình & khóa phím — bấm hoặc nhấn Esc để thoát"
+          ? "Đang Toàn màn hình & khóa phím — bấm để thoát hoặc nhấn giữ Esc"
           : "Thoát chế độ Toàn màn hình (Esc)"
       }
     >
