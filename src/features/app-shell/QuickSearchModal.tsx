@@ -18,6 +18,7 @@ import { getComboSearchFields } from "@/domains/curriculum";
 import { resolveCommandCombos } from "@/domains/rkp";
 import { useProfile } from "@/features/app-shell/AppProvider";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
+import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
@@ -31,6 +32,7 @@ interface SearchResultItem {
   href: string;
   keyTokens?: string[];
   unbound?: boolean;
+  fullDetail?: string;
   searchFields: string[];
 }
 
@@ -64,6 +66,7 @@ export function QuickSearchModal({
         icon: meta.icon,
         href: `/learn?cmd=${encodeURIComponent(meta.command)}`,
         keyTokens: primary.tokens,
+        fullDetail: meta.valdemarNoteVi,
         searchFields: getCommandSearchFields(meta, primary.displayLabel),
       });
     }
@@ -80,6 +83,7 @@ export function QuickSearchModal({
           ? "/learn?tab=combos"
           : `/combo?id=${encodeURIComponent(combo.id)}`,
         unbound: combo.hasUnboundStep,
+        fullDetail: combo.proTipVi || combo.subtitleVi,
         searchFields: getComboSearchFields(combo),
       });
     }
@@ -201,65 +205,103 @@ export function QuickSearchModal({
           ) : (
             <div className="space-y-1">
               {results.map((item, idx) => (
-                <button
+                <AppTooltip
                   key={item.id}
-                  type="button"
-                  data-idx={idx}
-                  onMouseEnter={() => setSelectedIdx(idx)}
-                  onClick={() => navigateItem(item)}
-                  className={cn(
-                    "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                    idx === safeSelectedIdx
-                      ? "bg-amber-500/15 text-foreground"
-                      : "hover:bg-surface-secondary"
-                  )}
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <AoeIcon src={item.icon} alt={item.title} size={32} rounded="md" />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold">
+                  placement="right"
+                  delay={180}
+                  shouldSkipAnimation
+                  triggerClassName="block w-full min-w-0"
+                  content={
+                    <div className="space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold leading-snug text-overlay-foreground">
                           {item.title}
                         </span>
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-surface-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted">
-                          <HugeiconsIcon
-                            icon={
-                              item.kind === "combo"
-                                ? FlashIcon
-                                : item.kind === "civ"
-                                  ? Grid02Icon
-                                  : KeyboardIcon
-                            }
-                            size={11}
+                        {item.keyTokens && (
+                          <KeycapBadge
+                            tokens={item.keyTokens}
+                            size="sm"
+                            tone="accent"
+                            className="shrink-0"
                           />
-                          {item.kind === "combo"
-                            ? "Combo"
-                            : item.kind === "civ"
-                              ? "Grid"
-                              : "Phím"}
-                        </span>
-                        {item.unbound && (
-                          <span className="inline-flex shrink-0 items-center rounded border border-dashed border-amber-400/50 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
-                            Thiếu phím
-                          </span>
                         )}
                       </div>
-                      <div className="truncate text-xs text-muted">
+                      <div className="text-[11px] font-normal leading-snug text-muted">
                         {item.subtitle}
                       </div>
+                      {item.fullDetail && (
+                        <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+                          {item.fullDetail}
+                        </p>
+                      )}
                     </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {item.keyTokens && (
-                      <KeycapBadge tokens={item.keyTokens} size="sm" tone="accent" />
+                  }
+                >
+                  <button
+                    type="button"
+                    data-idx={idx}
+                    onMouseEnter={() => setSelectedIdx(idx)}
+                    onClick={() => navigateItem(item)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      idx === safeSelectedIdx
+                        ? "bg-amber-500/15 text-foreground"
+                        : "hover:bg-surface-secondary"
                     )}
-                    <HugeiconsIcon
-                      icon={ArrowRight01Icon}
-                      size={14}
-                      className="text-muted"
-                    />
-                  </div>
-                </button>
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <AoeIcon
+                        src={item.icon}
+                        alt={item.title}
+                        size={32}
+                        rounded="md"
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="line-clamp-2 text-sm font-semibold leading-snug">
+                            {item.title}
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-surface-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted">
+                            <HugeiconsIcon
+                              icon={
+                                item.kind === "combo"
+                                  ? FlashIcon
+                                  : item.kind === "civ"
+                                    ? Grid02Icon
+                                    : KeyboardIcon
+                              }
+                              size={11}
+                            />
+                            {item.kind === "combo"
+                              ? "Combo"
+                              : item.kind === "civ"
+                                ? "Grid"
+                                : "Phím"}
+                          </span>
+                          {item.unbound && (
+                            <span className="inline-flex shrink-0 items-center rounded border border-dashed border-amber-400/50 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                              Thiếu phím
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 line-clamp-2 text-xs leading-snug text-muted">
+                          {item.subtitle}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {item.keyTokens && (
+                        <KeycapBadge tokens={item.keyTokens} size="sm" tone="accent" />
+                      )}
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        size={14}
+                        className="text-muted"
+                      />
+                    </div>
+                  </button>
+                </AppTooltip>
               ))}
             </div>
           )}

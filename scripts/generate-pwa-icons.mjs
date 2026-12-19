@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
-// Pure Node PNG encoder to generate crisp, valid 192x192 & 512x512 AOE4 Royal Gold Shield PWA icons
+// Pure Node PNG + SVG generator to keep icon.svg, icon-192.png, icon-512.png,
+// apple-touch-icon.png, and <BrandEmblem /> 100% visually unified (viewBox 0 0 128 128).
 function crc32(buf) {
   let c = 0xffffffff;
   for (let i = 0; i < buf.length; i++) {
@@ -21,90 +22,174 @@ function pngChunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function mixRgb(dst, src, alpha) {
+  const a = clamp(alpha, 0, 1);
+  return [
+    lerp(dst[0], src[0], a),
+    lerp(dst[1], src[1], a),
+    lerp(dst[2], src[2], a),
+  ];
+}
+
+// Signed distance to axis-aligned rounded rectangle centered at (cx, cy) with half-sizes (hx, hy) & corner radius r
+function sdRoundedBox(px, py, cx, cy, hx, hy, r) {
+  const qx = Math.abs(px - cx) - (hx - r);
+  const qy = Math.abs(py - cy) - (hy - r);
+  const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
+  const inside = Math.min(Math.max(qx, qy), 0);
+  return out + inside - r;
+}
+
+// Point-in-polygon for pure-vector Roman numeral polygons in 0..128 coordinate space
+function pointInPoly(px, py, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i][0];
+    const yi = pts[i][1];
+    const xj = pts[j][0];
+    const yj = pts[j][1];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+const POLY_I = [
+  [35.5, 43],
+  [51.5, 43],
+  [51.5, 48],
+  [47, 48],
+  [47, 80],
+  [51.5, 80],
+  [51.5, 85],
+  [35.5, 85],
+  [35.5, 80],
+  [40, 80],
+  [40, 48],
+  [35.5, 48],
+];
+
+const POLY_V = [
+  [57, 43],
+  [70.5, 43],
+  [70.5, 48],
+  [67.5, 48],
+  [74.5, 71.5],
+  [81.5, 48],
+  [78.5, 48],
+  [78.5, 43],
+  [92, 43],
+  [92, 48],
+  [89, 48],
+  [77.5, 85],
+  [71.5, 85],
+  [60, 48],
+  [57, 48],
+];
+
+function evalBgColor(u, v) {
+  const t = clamp((u + v) * 0.5, 0, 1);
+  let col;
+  if (t <= 0.55) {
+    const k = t / 0.55;
+    col = [lerp(11, 19, k), lerp(17, 29, k), lerp(32, 54, k)];
+  } else {
+    const k = (t - 0.55) / 0.45;
+    col = [lerp(19, 29, k), lerp(29, 43, k), lerp(54, 77, k)];
+  }
+  // Subtle top radial glow centered at (50%, 38%), r=48%
+  const gr = Math.hypot(u - 0.5, v - 0.38) / 0.48;
+  if (gr < 1) {
+    col = mixRgb(col, [50, 76, 133], (1 - gr) * 0.48);
+  }
+  return col;
+}
+
+function evalGoldFrame(u, v) {
+  const t = clamp((u + v) * 0.5, 0, 1);
+  if (t <= 0.5) {
+    const k = t / 0.5;
+    return [lerp(251, 219, k), lerp(228, 169, k), lerp(156, 64, k)];
+  }
+  const k = (t - 0.5) / 0.5;
+  return [lerp(219, 159, k), lerp(169, 114, k), lerp(64, 25, k)];
+}
+
+function evalGlyphGold(py) {
+  const t = clamp((py - 43) / 42, 0, 1);
+  if (t <= 0.55) {
+    const k = t / 0.55;
+    return [lerp(255, 232, k), lerp(242, 186, k), lerp(194, 78, k)];
+  }
+  const k = (t - 0.55) / 0.45;
+  return [lerp(232, 197, k), lerp(186, 146, k), lerp(78, 38, k)];
+}
+
+function samplePixel(px, py) {
+  const u = px / 128;
+  const v = py / 128;
+  let col = evalBgColor(u, v);
+
+  // Outer gold crest border: rect(9,9,110,110,rx=22,stroke=5.5) -> center (64,64), half (55,55)
+  const dOuter = Math.abs(sdRoundedBox(px, py, 64, 64, 55, 55, 22)) - 2.75;
+  if (dOuter < 0.7) {
+    col = mixRgb(col, evalGoldFrame(u, v), clamp(0.5 - dOuter, 0, 1));
+  }
+
+  // Inner tactical keycap bezel: rect(25,27,78,74,rx=14,fill=#10192e,stroke=4) -> center (64,64), half (39,37)
+  const dKey = sdRoundedBox(px, py, 64, 64, 39, 37, 14);
+  if (dKey < 0.7) {
+    col = mixRgb(col, [16, 25, 46], clamp(0.5 - dKey, 0, 1));
+  }
+  const dKeyStroke = Math.abs(dKey) - 2.0;
+  if (dKeyStroke < 0.7) {
+    col = mixRgb(col, evalGoldFrame(u, v), clamp(0.5 - dKeyStroke, 0, 1));
+  }
+
+  // Roman numeral "IV" pure-vector polygons
+  if (pointInPoly(px, py, POLY_I) || pointInPoly(px, py, POLY_V)) {
+    col = evalGlyphGold(py);
+  }
+
+  return col;
+}
+
+// 2x2 supersampled rasterizer for razor-sharp, anti-aliased PWA icons (opaque full-bleed for maskable + apple-touch-icon)
 function renderIconPng(size) {
   const raw = Buffer.alloc(size * (size * 4 + 1));
-  const cx = size / 2;
-  const cy = size / 2;
-  const rOuter = size * 0.44;
-  const rInner = size * 0.36;
+  const offsets = [0.25, 0.75];
 
   for (let y = 0; y < size; y++) {
     const rowStart = y * (size * 4 + 1);
-    raw[rowStart] = 0; // filter None
+    raw[rowStart] = 0; // PNG filter None
     for (let x = 0; x < size; x++) {
-      const px = rowStart + 1 + x * 4;
-      const dx = x - cx;
-      const dy = y - cy;
-      const dist = Math.hypot(dx, dy);
-
-      // Deep AOE4 Royal Obsidian-Navy gradient background
-      const grad = y / size;
-      let r = Math.round(12 + grad * 10);
-      let g = Math.round(18 + grad * 14);
-      let b = Math.round(34 + grad * 20);
-      let a = 255;
-
-      // Rounded-square gold frame
-      const ax = Math.abs(dx) / (size * 0.44);
-      const ay = Math.abs(dy) / (size * 0.44);
-      const superEllipse = Math.pow(ax, 5) + Math.pow(ay, 5);
-      if (superEllipse < 1.0 && superEllipse > 0.78) {
-        // Metallic gold ring
-        const shine = 0.85 + 0.15 * Math.cos((dx + dy) / (size * 0.25));
-        r = Math.min(255, Math.round(218 * shine));
-        g = Math.min(255, Math.round(176 * shine));
-        b = Math.min(255, Math.round(78 * shine));
-      } else if (dist < rInner) {
-        // Inner dark blue-slate medallion
-        const rad = dist / rInner;
-        r = Math.round(18 + (1 - rad) * 18);
-        g = Math.round(28 + (1 - rad) * 24);
-        b = Math.round(52 + (1 - rad) * 32);
-
-        // Stylized Keycap + Roman IV emblem in bright gold
-        const nx = dx / rInner; // -1..1
-        const ny = dy / rInner; // -1..1
-
-        // Keycap bevel border
-        const kx = Math.abs(nx) / 0.68;
-        const ky = Math.abs(ny) / 0.62;
-        const kBox = Math.max(kx, ky);
-        if (kBox > 0.82 && kBox < 0.98) {
-          r = 232;
-          g = 192;
-          b = 98;
-        } else if (kBox <= 0.82) {
-          // Draw crisp "IV" glyph inside keycap
-          const inI = nx > -0.36 && nx < -0.22 && Math.abs(ny) < 0.34;
-          const inISerif = nx > -0.42 && nx < -0.16 && (Math.abs(ny + 0.31) < 0.05 || Math.abs(ny - 0.31) < 0.05);
-          // V arms: left arm goes (-0.06, -0.34) -> (0.14, 0.34), right arm (0.34, -0.34) -> (0.14, 0.34)
-          const tV = (ny + 0.34) / 0.68; // 0 at top, 1 at bottom
-          const leftCenter = -0.06 + tV * 0.2;
-          const rightCenter = 0.34 - tV * 0.2;
-          const inV =
-            ny > -0.34 &&
-            ny < 0.34 &&
-            (Math.abs(nx - leftCenter) < 0.075 || Math.abs(nx - rightCenter) < 0.075);
-
-          if (inI || inISerif || inV) {
-            r = 247;
-            g = 216;
-            b = 128;
-          }
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let sy = 0; sy < 2; sy++) {
+        for (let sx = 0; sx < 2; sx++) {
+          const px = ((x + offsets[sx]) / size) * 128;
+          const py = ((y + offsets[sy]) / size) * 128;
+          const c = samplePixel(px, py);
+          r += c[0];
+          g += c[1];
+          b += c[2];
         }
       }
-
-      // Corner subtle glow
-      if (dist >= rOuter && dist < rOuter * 1.04) {
-        r = Math.round(r * 0.9);
-        g = Math.round(g * 0.9);
-        b = Math.round(b * 0.9);
-      }
-
-      raw[px] = r;
-      raw[px + 1] = g;
-      raw[px + 2] = b;
-      raw[px + 3] = a;
+      const idx = rowStart + 1 + x * 4;
+      raw[idx] = Math.round(r * 0.25);
+      raw[idx + 1] = Math.round(g * 0.25);
+      raw[idx + 2] = Math.round(b * 0.25);
+      raw[idx + 3] = 255;
     }
   }
 
@@ -126,28 +211,41 @@ function renderIconPng(size) {
   ]);
 }
 
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="55%" stop-color="#131d36"/>
+      <stop offset="100%" stop-color="#1d2b4d"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#324c85" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#0b1120" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbe49c"/>
+      <stop offset="50%" stop-color="#dba940"/>
+      <stop offset="100%" stop-color="#9f7219"/>
+    </linearGradient>
+    <linearGradient id="glyph" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff2c2"/>
+      <stop offset="55%" stop-color="#e8ba4e"/>
+      <stop offset="100%" stop-color="#c59226"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect width="128" height="128" rx="28" fill="url(#glow)"/>
+  <rect x="9" y="9" width="110" height="110" rx="22" fill="none" stroke="url(#gold)" stroke-width="5.5"/>
+  <rect x="25" y="27" width="78" height="74" rx="14" fill="#10192e" stroke="url(#gold)" stroke-width="4"/>
+  <path d="M35.5 43H51.5V48H47V80H51.5V85H35.5V80H40V48H35.5Z" fill="url(#glyph)"/>
+  <path d="M57 43H70.5V48H67.5L74.5 71.5L81.5 48H78.5V43H92V48H89L77.5 85H71.5L60 48H57Z" fill="url(#glyph)"/>
+</svg>
+`;
+
 const outDir = path.join(process.cwd(), "public", "icons");
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, "icon-192.png"), renderIconPng(192));
 fs.writeFileSync(path.join(outDir, "icon-512.png"), renderIconPng(512));
 fs.writeFileSync(path.join(outDir, "apple-touch-icon.png"), renderIconPng(180));
-
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0d1323"/>
-      <stop offset="100%" stop-color="#192542"/>
-    </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f7da86"/>
-      <stop offset="50%" stop-color="#d4a644"/>
-      <stop offset="100%" stop-color="#a87b22"/>
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <rect x="10" y="10" width="108" height="108" rx="22" fill="none" stroke="url(#gold)" stroke-width="5"/>
-  <rect x="28" y="30" width="72" height="68" rx="14" fill="#141e36" stroke="url(#gold)" stroke-width="3.5"/>
-  <text x="64" y="77" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="40" fill="url(#gold)" letter-spacing="2">IV</text>
-</svg>`;
 fs.writeFileSync(path.join(outDir, "icon.svg"), svg, "utf8");
-console.log("[generate-pwa-icons] Generated icon-192.png, icon-512.png, apple-touch-icon.png, icon.svg");
+console.log("[generate-pwa-icons] Generated unified icon-192.png, icon-512.png, apple-touch-icon.png, icon.svg");

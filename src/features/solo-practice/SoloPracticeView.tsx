@@ -768,17 +768,42 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
           )}
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {sessionStats.slowest.map((s, idx) => (
-              <div
-                key={`${s.targetId}-${idx}`}
-                className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3 py-2 text-xs"
-              >
-                <span className="truncate font-medium">{s.labelVi}</span>
-                <span className="shrink-0 font-mono text-amber-500">
-                  {s.expectedLabel} · {s.reactionMs}ms
-                </span>
-              </div>
-            ))}
+            {sessionStats.slowest.map((s, idx) => {
+              const meta = COMMANDS_CATALOG[s.targetId];
+              return (
+                <AppTooltip
+                  key={`${s.targetId}-${idx}`}
+                  placement="top"
+                  delay={140}
+                  shouldSkipAnimation
+                  triggerClassName="block w-full min-w-0"
+                  content={
+                    <div className="space-y-0.5">
+                      <div className="font-bold leading-snug">
+                        {meta?.nameVi ?? s.labelVi}
+                      </div>
+                      {meta?.nameEn && (
+                        <div className="text-[11px] font-normal text-muted">
+                          {meta.nameEn}
+                        </div>
+                      )}
+                      <div className="font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                        {s.expectedLabel} · {s.reactionMs}ms
+                      </div>
+                    </div>
+                  }
+                >
+                  <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3 py-2 text-xs">
+                    <span className="line-clamp-2 font-medium leading-snug">
+                      {s.labelVi}
+                    </span>
+                    <span className="shrink-0 font-mono text-amber-500">
+                      {s.expectedLabel} · {s.reactionMs}ms
+                    </span>
+                  </div>
+                </AppTooltip>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">

@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type PointerEvent,
 } from "react";
 import { COMMANDS_CATALOG } from "@/domains/aoe4";
@@ -13,6 +14,7 @@ import type { KeyboardSurfaceKind } from "@/domains/device";
 import type { StickyModifierState } from "@/domains/practice";
 import { formatCodeForFeedback, type NormalizedKeyCombo } from "@/domains/rkp";
 import { useProfile } from "@/features/app-shell/AppProvider";
+import { useHasHover } from "@/features/device/useDeviceProfile";
 import { useIsKeyPressed } from "@/features/practice-shared/pressed-keys-store";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { cn } from "@/shared/utils/cn";
@@ -41,6 +43,70 @@ import {
 export { expandTargetSets, isModifierLatched, ZONE_IDLE_STYLES };
 
 const TOUCH_CLICK_GUARD_MS = 450;
+
+/**
+ * Maps physical key codes to their Valdemar default COMMANDS_CATALOG entry + display combo
+ * so hovering a keycap in Learn / Answer Review mode expands terse hints ("^Dân gỗ", "Xưởng CT")
+ * into full Vietnamese + English command names with zero per-key React Aria overhead.
+ */
+const VALDEMAR_KEY_COMMAND_MAP: Readonly<
+  Record<string, { commandId: string; comboLabel: string }>
+> = {
+  F1: { commandId: "pick_all_military_buildings", comboLabel: "F1" },
+  F2: { commandId: "pick_all_economy_buildings", comboLabel: "F2" },
+  F3: { commandId: "pick_all_research_buildings", comboLabel: "F3" },
+  F4: { commandId: "pick_all_special_buildings", comboLabel: "F4" },
+  F5: { commandId: "pick_next_monastery", comboLabel: "F5" },
+  F6: { commandId: "pick_next_keep", comboLabel: "F6" },
+  Backquote: { commandId: "pick_next_idle_worker", comboLabel: "`" },
+  Digit1: { commandId: "pick_all_infantry", comboLabel: "1" },
+  Digit2: { commandId: "pick_all_archers", comboLabel: "2" },
+  Digit3: { commandId: "pick_all_siege", comboLabel: "3" },
+  Digit4: { commandId: "pick_all_cavalry", comboLabel: "4" },
+  Digit5: { commandId: "select_all_town_centers", comboLabel: "5" },
+  Digit6: { commandId: "pick_all_barracks", comboLabel: "6" },
+  Digit7: { commandId: "pick_all_archery_range", comboLabel: "7" },
+  Digit8: { commandId: "pick_all_stables", comboLabel: "8" },
+  Digit9: { commandId: "pick_all_siege_workshop", comboLabel: "9" },
+  Digit0: { commandId: "pick_all_market", comboLabel: "0" },
+  Tab: { commandId: "subselect_next", comboLabel: "Tab" },
+  KeyQ: { commandId: "pick_all_naval_military", comboLabel: "Ctrl+Q" },
+  KeyW: { commandId: "pick_next_wood_gatherer", comboLabel: "Ctrl+W" },
+  KeyY: { commandId: "access_secondary_ui_panel", comboLabel: "Y" },
+  CapsLock: { commandId: "pick_next_monk", comboLabel: "Caps Lock" },
+  KeyA: { commandId: "pick_all_military", comboLabel: "Ctrl+A" },
+  KeyS: { commandId: "pick_next_stone_gatherer", comboLabel: "Ctrl+S" },
+  KeyF: { commandId: "pick_next_food_gatherer", comboLabel: "Ctrl+F" },
+  KeyG: { commandId: "pick_next_gold_gatherer", comboLabel: "Ctrl+G" },
+  KeyZ: { commandId: "pick_all_idle_military", comboLabel: "Ctrl+Z" },
+  KeyB: { commandId: "cancel_last_production_item", comboLabel: "B" },
+  KeyN: { commandId: "cancel_all_production_items", comboLabel: "N" },
+  KeyM: { commandId: "minimap_cycle_zoom_level", comboLabel: "M" },
+  Space: { commandId: "focus_event_cue", comboLabel: "Space" },
+  PageDown: { commandId: "return_villagers_to_work", comboLabel: "Page Down" },
+};
+
+const SPECIAL_KEY_FULL_NAMES: Readonly<Record<string, string>> = {
+  __fn: "Phím Fn (phần cứng)",
+  Backspace: "Backspace (Xóa lùi)",
+  PrintScreen: "Print Screen",
+  ScrollLock: "Scroll Lock",
+  PageUp: "Page Up",
+  PageDown: "Page Down",
+  Delete: "Delete",
+  Insert: "Insert",
+  ContextMenu: "Menu ngữ cảnh",
+  MetaLeft: "Phím Windows",
+};
+
+interface HoveredKeyPreview {
+  code: string;
+  label: string;
+  hint?: string;
+  x: number;
+  y: number;
+  maxWidth: number;
+}
 
 export interface KeyboardHighlightConfig {
   targetCombos?: readonly NormalizedKeyCombo[];
@@ -356,6 +422,153 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
   latchedModifiers,
   surfaceMode = "tkl-desktop",
 }: KeyboardHighlightConfig) {
+  const hasHover = useHasHover();
+  const kbContainerRef = useRef<HTMLDivElement | null>(null);
+  const [hoveredKey, setHoveredKey] = useState<HoveredKeyPreview | null>(null);
+
+  const inspectKeyElement = useCallback(
+    (el: HTMLElement | null) => {
+      if (!hasHover || !el || !kbContainerRef.current) {
+        setHoveredKey(null);
+        return;
+      }
+      const code = el.dataset.keyCode;
+      if (!code || code.startsWith("Mouse")) {
+        setHoveredKey(null);
+        return;
+      }
+      const label = el.dataset.keyLabel ?? code;
+      const hint = el.dataset.keyHint;
+      const hasRichValdemar =
+        showValdemarHints &&
+        (Boolean(hint) || Boolean(VALDEMAR_KEY_COMMAND_MAP[code] && COMMANDS_CATALOG[VALDEMAR_KEY_COMMAND_MAP[code].commandId]));
+      const hasSpecialName = Boolean(SPECIAL_KEY_FULL_NAMES[code]);
+
+      // In practice/hide modes (showValdemarHints=false), only show physical names for abbreviated special keys
+      // so we never spoil hidden hotkey answers or clutter fast drills.
+      if (!hasRichValdemar && !hasSpecialName) {
+        setHoveredKey(null);
+        return;
+      }
+
+      const wrapRect = kbContainerRef.current.getBoundingClientRect();
+      const keyRect = el.getBoundingClientRect();
+      const rawX = keyRect.left - wrapRect.left + keyRect.width / 2;
+      const pad = Math.min(130, wrapRect.width / 2 - 8);
+      const clampedX = Math.max(pad, Math.min(wrapRect.width - pad, rawX));
+      const topY = keyRect.top - wrapRect.top;
+
+      setHoveredKey((prev) =>
+        prev &&
+        prev.code === code &&
+        prev.hint === hint &&
+        Math.abs(prev.x - clampedX) < 1 &&
+        Math.abs(prev.y - topY) < 1
+          ? prev
+          : {
+              code,
+              label,
+              hint,
+              x: clampedX,
+              y: topY,
+              maxWidth: Math.min(280, Math.max(180, wrapRect.width - 16)),
+            }
+      );
+    },
+    [hasHover, showValdemarHints]
+  );
+
+  const handleKbPointerOver = useCallback(
+    (e: PointerEvent<HTMLDivElement>) => {
+      if (!hasHover || e.pointerType === "touch") return;
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        "[data-key-code]"
+      );
+      inspectKeyElement(target ?? null);
+    },
+    [hasHover, inspectKeyElement]
+  );
+
+  const handleKbPointerLeave = useCallback(() => {
+    setHoveredKey(null);
+  }, []);
+
+  const handleKbFocus = useCallback(
+    (e: FocusEvent<HTMLDivElement>) => {
+      if (!hasHover) return;
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        "[data-key-code]"
+      );
+      inspectKeyElement(target ?? null);
+    },
+    [hasHover, inspectKeyElement]
+  );
+
+  const handleKbBlur = useCallback((e: FocusEvent<HTMLDivElement>) => {
+    if (
+      kbContainerRef.current &&
+      e.relatedTarget instanceof Node &&
+      kbContainerRef.current.contains(e.relatedTarget)
+    ) {
+      return;
+    }
+    setHoveredKey(null);
+  }, []);
+
+  const hoveredTooltipNode = useMemo(() => {
+    if (!hasHover || !hoveredKey) return null;
+    const mapping = showValdemarHints
+      ? VALDEMAR_KEY_COMMAND_MAP[hoveredKey.code]
+      : undefined;
+    const catalogMeta = mapping ? COMMANDS_CATALOG[mapping.commandId] : undefined;
+    const customHint = showValdemarHints ? customHints?.[hoveredKey.code] : undefined;
+
+    let badgeLabel = hoveredKey.label;
+    let titleText: string | null = null;
+    let subText: string | null = null;
+
+    if (showValdemarHints && customHint) {
+      titleText = customHint;
+    } else if (showValdemarHints && catalogMeta && mapping) {
+      badgeLabel = mapping.comboLabel;
+      titleText = catalogMeta.shortVi;
+      subText =
+        catalogMeta.nameVi !== catalogMeta.shortVi
+          ? `${catalogMeta.nameVi} · ${catalogMeta.nameEn}`
+          : catalogMeta.nameEn;
+    } else if (showValdemarHints && hoveredKey.hint) {
+      titleText = hoveredKey.hint;
+    } else if (SPECIAL_KEY_FULL_NAMES[hoveredKey.code]) {
+      titleText = SPECIAL_KEY_FULL_NAMES[hoveredKey.code];
+    }
+
+    if (!titleText) return null;
+
+    return (
+      <div
+        role="tooltip"
+        style={{
+          left: hoveredKey.x,
+          top: hoveredKey.y,
+          maxWidth: hoveredKey.maxWidth,
+        }}
+        className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-xl border border-border bg-overlay px-2.5 py-1.5 text-left text-xs text-overlay-foreground shadow-xl"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <span className="font-bold leading-snug">{titleText}</span>
+          <kbd className="shrink-0 rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
+            {badgeLabel}
+          </kbd>
+        </div>
+        {subText && (
+          <div className="mt-0.5 text-[11px] font-normal leading-snug text-muted">
+            {subText}
+          </div>
+        )}
+      </div>
+    );
+  }, [customHints, hasHover, hoveredKey, showValdemarHints]);
+
   const { mainTarget, modTarget, doubleTapTarget } = useMemo(
     () => expandTargetSets(hideTargetHint ? undefined : targetCombos),
     [hideTargetHint, targetCombos]
@@ -589,7 +802,15 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
         {/* Full TKL Layout (Main 15u + Horizontal 3.1u Nav Block) + Sculpted Gaming Mouse */}
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-stretch">
-          <div className="@container flex w-full min-w-0 items-stretch gap-1.5 rounded-xl border border-border/70 bg-background/65 p-1.5 sm:gap-2 sm:p-2 lg:flex-1 lg:gap-3 lg:p-2.5">
+          <div
+            ref={kbContainerRef}
+            onPointerOver={handleKbPointerOver}
+            onPointerLeave={handleKbPointerLeave}
+            onFocus={handleKbFocus}
+            onBlur={handleKbBlur}
+            className="@container relative flex w-full min-w-0 items-stretch gap-1.5 rounded-xl border border-border/70 bg-background/65 p-1.5 sm:gap-2 sm:p-2 lg:flex-1 lg:gap-3 lg:p-2.5"
+          >
+            {hoveredTooltipNode}
             {/* Main ANSI Alpha + Function Block (15u) */}
             <div className="flex min-w-0 flex-[15] flex-col gap-1 @[680px]:gap-1.5">
               {MAIN_KEYBOARD_ROWS.map((row, rowIdx) => (
@@ -722,7 +943,15 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
         <div className="flex flex-col gap-2.5">
           {effectiveLayer === "main" ? (
-            <div className="@container flex w-full min-w-0 items-stretch rounded-xl border border-border/70 bg-background/65 p-1.5 sm:p-2">
+            <div
+              ref={kbContainerRef}
+              onPointerOver={handleKbPointerOver}
+              onPointerLeave={handleKbPointerLeave}
+              onFocus={handleKbFocus}
+              onBlur={handleKbBlur}
+              className="@container relative flex w-full min-w-0 items-stretch rounded-xl border border-border/70 bg-background/65 p-1.5 sm:p-2"
+            >
+              {hoveredTooltipNode}
               {/* Full 15u ANSI Main Block (roomy 46px+ keys on 768px iPad Portrait) */}
               <div className="flex min-w-0 flex-1 flex-col gap-1 @[680px]:gap-1.5">
                 {MAIN_KEYBOARD_ROWS.map((row, rowIdx) => (
@@ -739,7 +968,15 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               </div>
             </div>
           ) : (
-            <div className="@container flex w-full min-w-0 flex-col gap-2 rounded-xl border border-border/70 bg-background/65 p-2 sm:p-2.5">
+            <div
+              ref={kbContainerRef}
+              onPointerOver={handleKbPointerOver}
+              onPointerLeave={handleKbPointerLeave}
+              onFocus={handleKbFocus}
+              onBlur={handleKbBlur}
+              className="@container relative flex w-full min-w-0 flex-col gap-2 rounded-xl border border-border/70 bg-background/65 p-2 sm:p-2.5"
+            >
+              {hoveredTooltipNode}
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-muted">
                   Cụm Điều hướng (Nav &amp; Mũi tên)
@@ -889,10 +1126,10 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         <div
           role="status"
           aria-live="polite"
-          className="mb-1.5 flex min-h-[22px] items-center justify-center gap-1.5 rounded-lg border border-cyan-400/60 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold text-cyan-800 dark:text-cyan-200"
+          className="mb-1.5 flex min-h-[22px] items-center justify-center gap-1.5 rounded-lg border border-cyan-400/60 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold leading-tight text-cyan-800 dark:text-cyan-200"
         >
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-400" />
-          <span className="truncate">
+          <span className="text-center">
             Giữ: {activeModLabels.join(" + ")} — chạm phím chính để bấm tổ hợp
           </span>
         </div>

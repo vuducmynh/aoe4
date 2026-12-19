@@ -1189,49 +1189,80 @@ function LearnHubInner({
                   practicedKeys.has(meta.command) ||
                   (masteryMap[meta.command]?.correct ?? 0) > 0;
                 return (
-                  <button
+                  <AppTooltip
                     key={meta.command}
-                    type="button"
-                    onClick={() => selectAtlasCommand(meta.command, true)}
-                    className={cn(
-                      "cv-auto touch-key flex w-full min-w-0 items-center justify-between gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                      active
-                        ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
-                        : "border-border bg-surface/80 hover:border-amber-400/40"
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <AoeIcon
-                        src={meta.icon}
-                        alt={meta.nameVi}
-                        size={28}
-                        rounded="sm"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span className="truncate text-xs font-bold">
-                            {meta.shortVi}
+                    placement="top"
+                    delay={140}
+                    shouldSkipAnimation
+                    triggerClassName="block h-full w-full min-w-0"
+                    content={
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-bold leading-snug text-overlay-foreground">
+                            {meta.nameVi}
                           </span>
-                          {done && (
-                            <HugeiconsIcon
-                              icon={CheckmarkCircle02Icon}
-                              size={12}
-                              className="shrink-0 text-emerald-500"
-                            />
-                          )}
+                          <KeycapBadge
+                            combo={primary}
+                            size="sm"
+                            tone="accent"
+                            className="shrink-0"
+                          />
                         </div>
-                        <div className="truncate text-[10px] text-muted">
-                          {meta.nameVi}
+                        <div className="text-[11px] font-normal text-muted">
+                          {meta.nameEn}
+                        </div>
+                        {meta.valdemarNoteVi && (
+                          <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+                            {meta.valdemarNoteVi}
+                          </p>
+                        )}
+                      </div>
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => selectAtlasCommand(meta.command, true)}
+                      className={cn(
+                        "cv-auto touch-key flex h-full w-full min-w-0 items-center justify-between gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        active
+                          ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
+                          : "border-border bg-surface/80 hover:border-amber-400/40"
+                      )}
+                    >
+                      <div className="flex min-w-0 items-start gap-2">
+                        <AoeIcon
+                          src={meta.icon}
+                          alt={meta.nameVi}
+                          size={28}
+                          rounded="sm"
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-start gap-1">
+                            <span className="line-clamp-2 text-xs font-bold leading-snug">
+                              {meta.shortVi}
+                            </span>
+                            {done && (
+                              <HugeiconsIcon
+                                icon={CheckmarkCircle02Icon}
+                                size={12}
+                                className="mt-0.5 shrink-0 text-emerald-500"
+                              />
+                            )}
+                          </div>
+                          <div className="mt-0.5 line-clamp-1 text-[10px] text-muted">
+                            {meta.nameVi}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <KeycapBadge
-                      combo={primary}
-                      size="sm"
-                      tone={active ? "accent" : "default"}
-                      className="shrink-0"
-                    />
-                  </button>
+                      <KeycapBadge
+                        combo={primary}
+                        size="sm"
+                        tone={active ? "accent" : "default"}
+                        className="shrink-0"
+                      />
+                    </button>
+                  </AppTooltip>
                 );
               })}
             </div>
@@ -1403,62 +1434,99 @@ function LearnHubInner({
                 const done =
                   practicedCombos.has(combo.id) ||
                   (masteryMap[`combo:${combo.id}`]?.correct ?? 0) > 0;
+                const stepChainText = combo.steps
+                  .map((s) => s.primary?.shortLabel ?? "?")
+                  .join(" → ");
                 return (
-                  <button
+                  <AppTooltip
                     key={combo.id}
-                    type="button"
-                    onClick={() => selectLearnCombo(combo.id, true)}
-                    className={cn(
-                      "cv-auto touch-key flex w-full min-w-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                      combo.hasUnboundStep
-                        ? selected
-                          ? "border-dashed border-amber-400 bg-amber-500/10 opacity-85"
-                          : "border-dashed border-border bg-surface/50 opacity-70 hover:border-amber-400/40"
-                        : selected
-                          ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
-                          : "border-border bg-surface/80 hover:border-amber-400/40"
-                    )}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <AoeIcon
-                          src={combo.heroIcon}
-                          alt={combo.titleVi}
-                          size={26}
-                          rounded="sm"
-                        />
-                        <span className="truncate text-xs font-bold">
+                    placement="top"
+                    delay={140}
+                    shouldSkipAnimation
+                    triggerClassName="block h-full w-full min-w-0"
+                    content={
+                      <div className="space-y-1">
+                        <div className="font-bold leading-snug text-overlay-foreground">
                           {combo.titleVi}
-                        </span>
+                        </div>
+                        {combo.subtitleVi && (
+                          <div className="text-[11px] font-normal leading-snug text-muted">
+                            {combo.subtitleVi}
+                          </div>
+                        )}
+                        <div className="font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                          {stepChainText}
+                        </div>
+                        {combo.hasUnboundStep ? (
+                          <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-amber-600 dark:text-amber-300">
+                            Một số phím trong combo này chưa được gán trong hồ sơ .rkp hiện tại.
+                          </p>
+                        ) : (
+                          combo.proTipVi && (
+                            <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+                              {combo.proTipVi}
+                            </p>
+                          )
+                        )}
                       </div>
-                      {combo.hasUnboundStep ? (
-                        <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                          Thiếu phím
-                        </span>
-                      ) : (
-                        done && (
-                          <HugeiconsIcon
-                            icon={CheckmarkCircle02Icon}
-                            size={13}
-                            className="shrink-0 text-emerald-500"
-                          />
-                        )
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => selectLearnCombo(combo.id, true)}
+                      className={cn(
+                        "cv-auto touch-key flex h-full w-full min-w-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        combo.hasUnboundStep
+                          ? selected
+                            ? "border-dashed border-amber-400 bg-amber-500/10 opacity-85"
+                            : "border-dashed border-border bg-surface/50 opacity-70 hover:border-amber-400/40"
+                          : selected
+                            ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
+                            : "border-border bg-surface/80 hover:border-amber-400/40"
                       )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {combo.steps.map((s, idx) => (
-                        <span
-                          key={s.id}
-                          className="inline-flex items-center gap-0.5"
-                        >
-                          {idx > 0 && (
-                            <span className="text-[9px] text-muted">→</span>
-                          )}
-                          <KeycapBadge combo={s.primary} size="sm" />
-                        </span>
-                      ))}
-                    </div>
-                  </button>
+                    >
+                      <div className="flex w-full items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-start gap-2">
+                          <AoeIcon
+                            src={combo.heroIcon}
+                            alt={combo.titleVi}
+                            size={26}
+                            rounded="sm"
+                            className="mt-0.5"
+                          />
+                          <span className="line-clamp-2 text-xs font-bold leading-snug">
+                            {combo.titleVi}
+                          </span>
+                        </div>
+                        {combo.hasUnboundStep ? (
+                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                            Thiếu phím
+                          </span>
+                        ) : (
+                          done && (
+                            <HugeiconsIcon
+                              icon={CheckmarkCircle02Icon}
+                              size={13}
+                              className="mt-0.5 shrink-0 text-emerald-500"
+                            />
+                          )
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {combo.steps.map((s, idx) => (
+                          <span
+                            key={s.id}
+                            className="inline-flex items-center gap-0.5"
+                          >
+                            {idx > 0 && (
+                              <span className="text-[9px] text-muted">→</span>
+                            )}
+                            <KeycapBadge combo={s.primary} size="sm" />
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  </AppTooltip>
                 );
               })}
             </div>

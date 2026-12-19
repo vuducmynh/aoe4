@@ -14,7 +14,6 @@ import { Button } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   BookOpen01Icon,
-  Crown02Icon,
   Download01Icon,
   FlashIcon,
   Grid02Icon,
@@ -36,6 +35,7 @@ import { QuickSearchModal } from "./QuickSearchModal";
 import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 import { ProfileDrawer } from "@/features/profile-manager/ProfileDrawer";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
+import { BrandEmblem } from "@/shared/ui/BrandEmblem";
 import { cn } from "@/shared/utils/cn";
 
 const GAME_MODES = [
@@ -44,7 +44,7 @@ const GAME_MODES = [
     href: "/learn",
     label: "Học phím",
     shortLabel: "Học",
-    tip: "Xem bản đồ phím, bấm thử 19 Combo & cài đặt game Valdemar",
+    tip: "Xem bản đồ phím, bấm thử 21 Combo & cài đặt game Valdemar",
     icon: BookOpen01Icon,
     match: (p: string) => p.startsWith("/learn"),
   },
@@ -62,7 +62,7 @@ const GAME_MODES = [
     href: "/combo",
     label: "Luyện Combo",
     shortLabel: "Combo",
-    tip: "Cấp 2 · Luyện 19 chuỗi combo thực chiến từ video Valdemar",
+    tip: "Cấp 2 · Luyện 21 chuỗi combo thực chiến từ video Valdemar",
     icon: FlashIcon,
     match: (p: string) => p.startsWith("/combo"),
   },
@@ -71,7 +71,7 @@ const GAME_MODES = [
     href: "/grid",
     label: "Lưới 3×5",
     shortLabel: "Lưới 3×5",
-    tip: "Luyện xây nhà & xin quân theo Đời I–IV của 17 nền văn minh",
+    tip: "Luyện xây nhà & xin quân theo Đời I–IV của 25 nền văn minh",
     icon: Grid02Icon,
     match: (p: string) => p.startsWith("/grid"),
   },
@@ -214,19 +214,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Top Game HUD Bar */}
       <header className="sticky top-0 z-40 border-b border-border/65 bg-surface/98 md:bg-surface/85 md:backdrop-blur-xl">
         <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-2 px-3 sm:px-4 md:h-14 lg:gap-3 lg:px-6">
-          {/* Left: Compact Game Emblem */}
+          {/* Left: Unified Brand Emblem matching Favicon & PWA App Icon */}
           <Link
             href="/"
             className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/50 bg-linear-to-br from-amber-500/25 to-slate-900">
-              <HugeiconsIcon
-                icon={Crown02Icon}
-                size={17}
-                strokeWidth={2}
-                className="text-amber-400"
-              />
-            </div>
+            <BrandEmblem
+              size={32}
+              className="rounded-lg ring-1 ring-amber-400/25 shadow-sm"
+            />
             <span className="text-sm font-extrabold tracking-tight">
               AOE IV <span className="text-amber-500">Dojo</span>
             </span>
@@ -302,10 +298,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               )}
             </AppTooltip>
 
-            <AppTooltip content="Hồ sơ .rkp & bật/tắt phím luyện tập">
+            <AppTooltip
+              content={
+                <div className="space-y-0.5">
+                  <div className="font-bold">Hồ sơ: {activeProfile.name}</div>
+                  <div className="text-[11px] text-muted">
+                    Quản lý file .rkp &amp; bật/tắt phím luyện tập
+                  </div>
+                </div>
+              }
+            >
               <button
                 type="button"
-                aria-label="Hồ sơ .rkp & cài đặt phím"
+                aria-label={`Hồ sơ ${activeProfile.name} — cài đặt .rkp & phím`}
                 aria-expanded={isDrawerOpen}
                 onClick={openDrawer}
                 className={cn(
@@ -316,7 +321,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               >
                 <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
-                <span className="hidden font-mono text-[11px] lg:inline">
+                <span className="hidden max-w-[130px] truncate font-mono text-[11px] lg:inline">
                   {activeProfile.name}
                 </span>
               </button>

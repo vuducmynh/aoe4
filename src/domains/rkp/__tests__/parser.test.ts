@@ -31,6 +31,14 @@ import {
 import { DEFAULT_DESKTOP_SIGNALS, resolveDeviceLayout } from "../../device";
 import type { NormalizedKeyCombo } from "../types";
 import { COMMANDS_CATALOG, getCommandSearchFields, isSystemNoiseCommand } from "../../aoe4/commands-catalog";
+import {
+  CIVILIZATIONS,
+  GRID_CONTEXTS,
+  STANDARD_GRIDS,
+  resolveContextTitleForCiv,
+  resolveGridForCiv,
+} from "../../aoe4/civ-grids";
+import type { GridContextType } from "../../aoe4/types";
 import { filterAndSortFuzzy } from "../../../shared/utils/fuzzy-search";
 import {
   COMPACT_ANSI_MAIN_ROWS,
@@ -154,10 +162,10 @@ describe("RKP Parser & Curriculum Integration", () => {
     assert.equal(isSystemNoiseCommand("pick_all_barracks", "hud_unit_control"), false);
   });
 
-  it("resolves all 19 Valdemar combos cleanly and enforces strict 1-to-1 icon integrity", () => {
+  it("resolves all 21 Valdemar combos cleanly and enforces strict 1-to-1 icon integrity", () => {
     const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
     const resolved = resolveComboLessons(profile);
-    assert.equal(resolved.length, 19);
+    assert.equal(resolved.length, 21);
 
     for (const combo of resolved) {
       assert.equal(
@@ -988,5 +996,281 @@ describe("Phase 2 Bug-Hunter Regression Suite", () => {
     );
     const bangResults = filterAndSortFuzzy(items, "!!!", (i) => i.fields);
     assert.deepEqual(bangResults, []);
+  });
+});
+
+describe("AOE4 Ground-Truth Grid & 25-Civ Integrity Suite", () => {
+  const publicDir = path.join(process.cwd(), "public");
+
+  it("includes Standard + all 25 playable civs with existing flag PNGs and all 22 real contexts", () => {
+    const expectedCivCodes = [
+      "standard",
+      "en",
+      "fr",
+      "hr",
+      "ru",
+      "ch",
+      "mo",
+      "ab",
+      "de",
+      "ot",
+      "ma",
+      "by",
+      "ja",
+      "ay",
+      "je",
+      "zx",
+      "od",
+      "hl",
+      "kt",
+      "goldenhorde",
+      "macedonian",
+      "sengoku",
+      "tughlaq",
+      "jindynasty",
+      "sco",
+      "vik",
+    ];
+    assert.equal(CIVILIZATIONS.length, 26);
+    const actualCodes = new Set(CIVILIZATIONS.map((c) => c.code));
+    for (const code of expectedCivCodes) {
+      assert.equal(actualCodes.has(code), true, `Missing civ "${code}"`);
+    }
+
+    for (const civ of CIVILIZATIONS) {
+      const flagPath = path.join(publicDir, civ.flag.replace(/^\//, ""));
+      assert.equal(
+        fs.existsSync(flagPath),
+        true,
+        `Missing flag PNG for civ "${civ.code}": ${civ.flag}`
+      );
+    }
+
+    const expectedContexts: GridContextType[] = [
+      "villager-card",
+      "build-age-1",
+      "build-age-2",
+      "build-age-3",
+      "build-age-4",
+      "infantry-field-build",
+      "town-center",
+      "barracks",
+      "archery-range",
+      "stable",
+      "siege-workshop",
+      "siege-upgrades",
+      "blacksmith",
+      "mill",
+      "lumber-camp",
+      "mining-camp",
+      "monastery",
+      "market",
+      "university",
+      "keep",
+      "dock",
+      "dock-upgrades",
+    ];
+    assert.equal(GRID_CONTEXTS.length, 22);
+    for (const ctxId of expectedContexts) {
+      assert.ok(
+        GRID_CONTEXTS.some((c) => c.id === ctxId),
+        `Missing GRID_CONTEXTS entry for "${ctxId}"`
+      );
+      assert.ok(
+        Array.isArray(STANDARD_GRIDS[ctxId]) && STANDARD_GRIDS[ctxId].length > 0,
+        `Missing or empty STANDARD_GRIDS["${ctxId}"]`
+      );
+    }
+  });
+
+  it("verifies EVERY icon in GRID_CONTEXTS, STANDARD_GRIDS, and all civ overrides exists on disk", () => {
+    for (const ctx of GRID_CONTEXTS) {
+      if (ctx.icon) {
+        const iconPath = path.join(publicDir, ctx.icon.replace(/^\//, ""));
+        assert.equal(
+          fs.existsSync(iconPath),
+          true,
+          `Missing context icon for "${ctx.id}": ${ctx.icon}`
+        );
+      }
+    }
+
+    for (const [ctxId, slots] of Object.entries(STANDARD_GRIDS)) {
+      for (const slot of slots) {
+        if (slot.icon) {
+          const iconPath = path.join(publicDir, slot.icon.replace(/^\//, ""));
+          assert.equal(
+            fs.existsSync(iconPath),
+            true,
+            `Missing standard slot icon for ${ctxId}/${slot.id}: ${slot.icon}`
+          );
+        }
+      }
+    }
+
+    for (const civ of CIVILIZATIONS) {
+      for (const [ctxId, slots] of Object.entries(civ.overrides ?? {})) {
+        for (const slot of slots ?? []) {
+          if (slot.icon) {
+            const iconPath = path.join(publicDir, slot.icon.replace(/^\//, ""));
+            assert.equal(
+              fs.existsSync(iconPath),
+              true,
+              `Missing override icon for ${civ.code}/${ctxId}/${slot.id}: ${slot.icon}`
+            );
+          }
+        }
+      }
+      for (const [ctxId, slots] of Object.entries(civ.replaceContext ?? {})) {
+        for (const slot of slots ?? []) {
+          if (slot.icon) {
+            const iconPath = path.join(publicDir, slot.icon.replace(/^\//, ""));
+            assert.equal(
+              fs.existsSync(iconPath),
+              true,
+              `Missing replaceContext icon for ${civ.code}/${ctxId}/${slot.id}: ${slot.icon}`
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it("has ZERO duplicate (row, col) collisions or duplicate slot IDs across ALL 26 civs × ALL 22 contexts", () => {
+    for (const civ of CIVILIZATIONS) {
+      for (const ctx of GRID_CONTEXTS) {
+        const slots = resolveGridForCiv(civ.code, ctx.id);
+        const seenPos = new Set<string>();
+        const seenIds = new Set<string>();
+        for (const slot of slots) {
+          assert.ok(
+            slot.row >= 0 && slot.row <= 2 && slot.col >= 0 && slot.col <= 4,
+            `Out-of-bounds slot position in ${civ.code}/${ctx.id}/${slot.id}: (${slot.row},${slot.col})`
+          );
+          const posKey = `${slot.row}:${slot.col}`;
+          assert.equal(
+            seenPos.has(posKey),
+            false,
+            `Duplicate (row,col) ${posKey} in ${civ.code}/${ctx.id} (${slot.id})`
+          );
+          seenPos.add(posKey);
+
+          assert.equal(
+            seenIds.has(slot.id),
+            false,
+            `Duplicate slot id "${slot.id}" in ${civ.code}/${ctx.id}`
+          );
+          seenIds.add(slot.id);
+        }
+      }
+    }
+  });
+
+  it("matches verified AOE4 ground-truth slots, civ overrides, secondary Y panels, and official VI names", () => {
+    const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+    const byKey = (civ: string, ctx: GridContextType, key: string) =>
+      resolveGridForCiv(civ, ctx).find((s) => s.defaultKey === key);
+
+    // 1. Blacksmith ground truth: E = Siege Engineering, D = Military Academy, clean official nameVi
+    const bsE = byKey("standard", "blacksmith", "E");
+    const bsD = byKey("standard", "blacksmith", "D");
+    assert.equal(bsE?.nameEn, "Siege Engineering");
+    assert.equal(bsE?.rkpCommand, "tech_upgrade_siege_engineering");
+    assert.equal(bsE?.row, 0);
+    assert.equal(bsE?.col, 2);
+    assert.equal(bsD?.nameEn, "Military Academy");
+    assert.equal(bsD?.rkpCommand, "tech_upgrade_military_academy");
+    assert.equal(bsD?.row, 1);
+    assert.equal(bsD?.col, 2);
+    assert.equal(byKey("standard", "blacksmith", "Q")?.nameVi, "Lò tinh luyện");
+    assert.equal(byKey("standard", "blacksmith", "Z"), undefined);
+
+    // 2. Real Mill / Lumber Camp / Mining Camp (retired fake eco-upgrades)
+    assert.equal(byKey("standard", "mill", "Q")?.nameEn, "Horticulture");
+    assert.equal(byKey("standard", "mill", "W")?.nameEn, "Wheelbarrow");
+    assert.equal(byKey("standard", "mill", "E")?.nameEn, "Survival Techniques");
+    assert.equal(byKey("standard", "mill", "R")?.nameEn, "Professional Scouts");
+    assert.equal(byKey("standard", "lumber-camp", "Q")?.nameEn, "Forestry");
+    assert.equal(byKey("standard", "lumber-camp", "W")?.nameEn, "Double Broadax");
+    assert.equal(byKey("standard", "mining-camp", "Q")?.nameEn, "Specialized Pick");
+
+    // 3. Official Vietnamese localization fixes
+    assert.equal(byKey("standard", "build-age-1", "X")?.nameVi, "Hàng rào");
+    assert.equal(byKey("by", "stable", "W")?.nameVi, "Thiết kỵ");
+    assert.equal(byKey("ma", "barracks", "W")?.nameVi, "Musofadi chiến binh");
+    assert.equal(byKey("ja", "stable", "W")?.nameVi, "Samurai cưỡi ngựa");
+    assert.equal(byKey("od", "barracks", "Q")?.nameVi, "Lính giáo dát vàng");
+
+    // 4. Japanese: Farmhouse Age I Q (no Mill W), Forge Age I R (no Blacksmith Age II), no Age III Keep
+    assert.equal(byKey("ja", "build-age-1", "Q")?.nameEn, "Farmhouse");
+    assert.equal(byKey("ja", "build-age-1", "W"), undefined);
+    assert.equal(byKey("ja", "build-age-1", "R")?.nameEn, "Forge");
+    assert.equal(byKey("ja", "build-age-2", "Q"), undefined);
+    assert.equal(byKey("ja", "build-age-3", "Z"), undefined);
+    assert.equal(byKey("ja", "build-age-4", "A")?.nameEn, "Castle");
+    assert.equal(byKey("ja", "blacksmith", "Z")?.nameEn, "Specialized Pick");
+
+    // 5. Malians: Sofa at Stable Q (no Knight W), Age III Mosque at F (not Q)
+    assert.equal(byKey("ma", "stable", "Q")?.nameEn, "Sofa");
+    assert.equal(byKey("ma", "stable", "W"), undefined);
+    assert.equal(byKey("ma", "build-age-3", "Q"), undefined);
+    assert.equal(byKey("ma", "build-age-3", "F")?.nameEn, "Mosque");
+
+    // 6. Delhi: NO phantom Age III Mosque, Mosque in Age I F, Stable Scout shifted to R
+    assert.equal(byKey("de", "build-age-1", "F")?.nameEn, "Mosque");
+    assert.equal(byKey("de", "build-age-3", "Q"), undefined);
+    assert.equal(byKey("de", "stable", "Q")?.nameEn, "Ghazi Raider");
+    assert.equal(byKey("de", "stable", "E")?.nameEn, "War Elephant");
+    assert.equal(byKey("de", "stable", "R")?.nameEn, "Scout");
+    assert.equal(byKey("de", "stable", "F")?.nameEn, "Spyglass");
+
+    // 7. Mongols: NO Age II Stable, NO Age IV University, Mongol Ger eco card on mill
+    assert.equal(byKey("mo", "build-age-1", "F")?.nameEn, "Stable");
+    assert.equal(byKey("mo", "build-age-2", "S"), undefined);
+    assert.equal(byKey("mo", "build-age-4", "Q"), undefined);
+    assert.equal(resolveGridForCiv("mo", "university").length, 0);
+    assert.equal(byKey("mo", "mill", "S")?.nameEn, "Wheelbarrow");
+    assert.equal(byKey("mo", "mill", "A")?.nameEn, "Forestry");
+    assert.equal(byKey("mo", "mill", "T")?.nameEn, "Pack Up");
+    assert.ok(resolveContextTitleForCiv("mo", "mill").includes("Lều tròn"));
+
+    // 8. Chinese / Abbasid / Zhu Xi / Ottomans / Knights Templar checks
+    assert.equal(byKey("ch", "stable", "R")?.nameEn, "Scout");
+    assert.equal(byKey("ab", "stable", "R")?.nameEn, "Scout");
+    assert.equal(byKey("ab", "blacksmith", "E"), undefined);
+    assert.equal(byKey("ot", "build-age-3", "F")?.nameEn, "Mosque");
+    assert.equal(byKey("ot", "blacksmith", "D"), undefined);
+    assert.equal(byKey("zx", "archery-range", "Q"), undefined);
+    assert.equal(byKey("zx", "archery-range", "E")?.nameEn, "Early Grenadier");
+    assert.equal(byKey("kt", "build-age-1", "E"), undefined);
+    assert.equal(byKey("kt", "build-age-3", "Z"), undefined);
+    assert.equal(byKey("kt", "siege-workshop", "A"), undefined);
+
+    // 9. Infantry Field Construction (Y) + all 7 variants
+    const ifbMeta = GRID_CONTEXTS.find((c) => c.id === "infantry-field-build");
+    assert.equal(ifbMeta?.secondaryPanelCommand, "access_secondary_ui_panel");
+    assert.equal(resolveCommandCombos(profile, "access_secondary_ui_panel")[0]?.signature, "KeyY");
+
+    assert.equal(byKey("standard", "infantry-field-build", "W")?.nameEn, "Siege Tower");
+    assert.equal(byKey("fr", "infantry-field-build", "A")?.nameEn, "Siege Tower");
+    assert.equal(byKey("fr", "infantry-field-build", "W"), undefined);
+    assert.equal(byKey("mo", "infantry-field-build", "A")?.nameEn, "Siege Tower");
+    assert.equal(byKey("mo", "infantry-field-build", "S")?.nameEn, "Traction Trebuchet");
+    assert.equal(byKey("mo", "infantry-field-build", "Z")?.nameEn, "Mangonel");
+    assert.equal(byKey("ab", "infantry-field-build", "A")?.nameEn, "Siege Tower");
+    assert.equal(byKey("ab", "infantry-field-build", "S")?.nameEn, "Mangonel");
+    assert.equal(byKey("ay", "infantry-field-build", "Z")?.nameEn, "Tower of the Sultan");
+    assert.equal(byKey("de", "infantry-field-build", "E")?.nameEn, "Stone Wall");
+    assert.equal(byKey("de", "infantry-field-build", "C")?.nameEn, "Stone Wall Tower");
+    assert.equal(byKey("tughlaq", "infantry-field-build", "W")?.nameEn, "Palisade");
+    assert.equal(byKey("tughlaq", "infantry-field-build", "E"), undefined);
+    assert.equal(byKey("by", "infantry-field-build", "Z")?.nameEn, "Transport Ship");
+
+    // 10. Siege Upgrades (9 -> Y) & Dock Upgrades (Y) & hud_dynamic_modern Delete at (3,5)
+    const suMeta = GRID_CONTEXTS.find((c) => c.id === "siege-upgrades");
+    assert.equal(suMeta?.triggerCommand, "pick_all_siege_workshop");
+    assert.equal(suMeta?.secondaryPanelCommand, "access_secondary_ui_panel");
+    assert.equal(resolveCommandCombos(profile, "command_card_row03_column05")[0]?.signature, "Delete");
+    assert.equal(byKey("standard", "villager-card", "Delete")?.nameEn, "Delete Unit");
   });
 });

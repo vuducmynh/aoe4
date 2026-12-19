@@ -5,6 +5,7 @@ import { Popover } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
+import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { SearchInput } from "@/shared/ui/SearchInput";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
@@ -119,61 +120,80 @@ export function PillSelect({
 
   return (
     <Popover isOpen={open} onOpenChange={handleOpenChange}>
-      <Popover.Trigger<"button">
-        render={(domProps) => {
-          const { role: _role, className: triggerClass, ...btnProps } = domProps;
-          void _role;
-          return (
-            <button
-              {...btnProps}
-              type="button"
-              aria-label={ariaLabel}
-              aria-expanded={open}
-              aria-haspopup="listbox"
-              className={cn(
-                triggerClass,
-                "touch-key inline-flex h-8 max-w-full items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                highlight
-                  ? "border-amber-400/50 bg-amber-500/10 text-foreground hover:bg-amber-500/15"
-                  : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50",
-                className
+      <AppTooltip
+        disabled={open || !active}
+        placement="bottom"
+        delay={160}
+        triggerClassName={cn("inline-flex max-w-full", className)}
+        content={
+          active ? (
+            <div className="space-y-0.5">
+              <div className="font-bold leading-snug">{active.label}</div>
+              {active.subLabel && (
+                <div className="text-[11px] font-normal leading-snug text-muted">
+                  {active.subLabel}
+                </div>
               )}
-            />
-          );
-        }}
+            </div>
+          ) : null
+        }
       >
-        {active?.icon && (
-          <AoeIcon src={active.icon} alt={active.label} size={16} rounded="sm" />
-        )}
-        <span className="truncate">{active?.label}</span>
-        {active?.badge && (
-          <span className="font-mono text-[10px] text-muted">{active.badge}</span>
-        )}
-        <svg
-          width="11"
-          height="11"
-          viewBox="0 0 12 12"
-          fill="none"
-          aria-hidden
-          className={cn(
-            "shrink-0 text-muted transition-transform",
-            open && "rotate-180"
-          )}
+        <Popover.Trigger<"button">
+          render={(domProps) => {
+            const { role: _role, className: triggerClass, ...btnProps } = domProps;
+            void _role;
+            return (
+              <button
+                {...btnProps}
+                type="button"
+                aria-label={ariaLabel}
+                aria-expanded={open}
+                aria-haspopup="listbox"
+                className={cn(
+                  triggerClass,
+                  "touch-key inline-flex h-8 max-w-full items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  highlight
+                    ? "border-amber-400/50 bg-amber-500/10 text-foreground hover:bg-amber-500/15"
+                    : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50",
+                  className
+                )}
+              />
+            );
+          }}
         >
-          <path
-            d="M2.5 4.5L6 8L9.5 4.5"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </Popover.Trigger>
+          {active?.icon && (
+            <AoeIcon src={active.icon} alt={active.label} size={16} rounded="sm" />
+          )}
+          <span className="truncate">{active?.label}</span>
+          {active?.badge && (
+            <span className="shrink-0 font-mono text-[10px] text-muted">{active.badge}</span>
+          )}
+          <svg
+            width="11"
+            height="11"
+            viewBox="0 0 12 12"
+            fill="none"
+            aria-hidden
+            className={cn(
+              "shrink-0 text-muted transition-transform",
+              open && "rotate-180"
+            )}
+          >
+            <path
+              d="M2.5 4.5L6 8L9.5 4.5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </Popover.Trigger>
+      </AppTooltip>
 
       <Popover.Content
         placement="bottom start"
         offset={6}
-        className="z-70 w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border bg-overlay p-1.5 shadow-2xl"
+        className="z-70 w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border bg-overlay p-1.5 shadow-2xl sm:w-96"
       >
         <Popover.Dialog className="outline-none">
           <div onKeyDown={handleListKeyDown}>
@@ -231,9 +251,9 @@ export function PillSelect({
                         <AoeIcon src={opt.icon} alt={opt.label} size={20} rounded="sm" />
                       )}
                       <div className="min-w-0">
-                        <div className="truncate">{opt.label}</div>
+                        <div className="line-clamp-2 leading-snug">{opt.label}</div>
                         {opt.subLabel && (
-                          <div className="truncate text-[10px] font-normal text-muted">
+                          <div className="mt-0.5 line-clamp-1 text-[10px] font-normal text-muted">
                             {opt.subLabel}
                           </div>
                         )}

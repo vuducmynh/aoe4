@@ -19,7 +19,9 @@ import {
 import {
   CIVILIZATIONS,
   GRID_CONTEXTS,
+  resolveContextTitleForCiv,
   resolveGridForCiv,
+  type GridContextMeta,
   type GridContextType,
   type GridSlotItem,
 } from "@/domains/aoe4";
@@ -65,8 +67,12 @@ import { playPracticeSound } from "@/shared/ui/SoundEngine";
 import { ViewSuspense } from "@/shared/ui/ViewSuspense";
 import { cn } from "@/shared/utils/cn";
 
+type GridDrillStepKind = "age-menu" | "trigger" | "secondary" | "slot";
+
 interface GridDrillStep {
+  kind: GridDrillStepKind;
   labelVi: string;
+  commandId?: string;
   combos: NormalizedKeyCombo[];
   primary: NormalizedKeyCombo;
 }
@@ -76,11 +82,13 @@ interface GridDrillTarget {
   slot: GridSlotItem;
   contextId: GridContextType;
   contextNameVi: string;
+  contextNoteVi?: string;
   steps: GridDrillStep[];
 }
 
 interface PrefixButtonItem {
-  id: GridContextType;
+  id: string;
+  commandId: string;
   label: string;
   combos: NormalizedKeyCombo[];
   primary: NormalizedKeyCombo;
@@ -106,32 +114,30 @@ interface GridDrillState {
   missCount: number;
 }
 
-const BUILD_AGE_PREFIX_BUTTONS: PrefixButtonItem[] = [
-  {
-    id: "build-age-1",
-    label: "Đời I",
-    combos: [createComboFromSpec("Q")],
-    primary: createComboFromSpec("Q"),
-  },
-  {
-    id: "build-age-2",
-    label: "Đời II",
-    combos: [createComboFromSpec("W")],
-    primary: createComboFromSpec("W"),
-  },
-  {
-    id: "build-age-3",
-    label: "Đời III",
-    combos: [createComboFromSpec("E")],
-    primary: createComboFromSpec("E"),
-  },
-  {
-    id: "build-age-4",
-    label: "Đời IV",
-    combos: [createComboFromSpec("R")],
-    primary: createComboFromSpec("R"),
-  },
-];
+const AGE_INLINE_MENU_COMMAND: Partial<Record<GridContextType, string>> = {
+  "build-age-1": "select_inline_menu_1",
+  "build-age-2": "select_inline_menu_2",
+  "build-age-3": "select_inline_menu_3",
+  "build-age-4": "select_inline_menu_4",
+};
+
+const TRIGGER_BUTTON_SHORT_LABEL: Record<string, string> = {
+  select_all_town_centers: "Nhà chính",
+  pick_all_barracks: "Nhà lính",
+  pick_all_archery_range: "Trường bắn",
+  pick_all_stables: "Chuồng ngựa",
+  pick_all_siege_workshop: "Xưởng CT",
+  pick_all_research_buildings: "Công nghệ",
+  pick_all_economy_buildings: "Kinh tế",
+  pick_next_monastery: "Tu viện",
+  pick_all_market: "Chợ",
+  pick_all_keep: "Thành lũy",
+  pick_all_dock: "Bến tàu",
+};
+
+function getGridPositionCommand(row: number, col: number): string {
+  return `command_card_row0${row + 1}_column0${col + 1}`;
+}
 
 function resolveTriggerCombos(
   profile: ParsedRkpProfile,
@@ -150,13 +156,40 @@ function resolveTriggerCombos(
   return fallback ? [createComboFromSpec(fallback)] : [];
 }
 
+function resolveAgeMenuCombos(
+  profile: ParsedRkpProfile,
+  ctxMeta: GridContextMeta
+): NormalizedKeyCombo[] {
+  if (profile.fullyRemappable) {
+    const inlineCmd = AGE_INLINE_MENU_COMMAND[ctxMeta.id];
+    if (inlineCmd) {
+      const custom = resolveCommandCombos(profile, inlineCmd);
+      if (custom.length > 0) return custom;
+    }
+  } else if (ctxMeta.ageMenuRowCol) {
+    const posCmd = getGridPositionCommand(
+      ctxMeta.ageMenuRowCol.row,
+      ctxMeta.ageMenuRowCol.col
+    );
+    const posCombos = resolveCommandCombos(profile, posCmd);
+    if (posCombos.length > 0) return posCombos;
+  }
+  return ctxMeta.ageMenuKey ? [createComboFromSpec(ctxMeta.ageMenuKey)] : [];
+}
+
 function resolveSlotCombos(
   profile: ParsedRkpProfile,
   slot: GridSlotItem
 ): NormalizedKeyCombo[] {
-  if (profile.fullyRemappable && slot.rkpCommand) {
-    const custom = resolveCommandCombos(profile, slot.rkpCommand);
-    if (custom.length > 0) return custom;
+  if (profile.fullyRemappable) {
+    if (slot.rkpCommand) {
+      const custom = resolveCommandCombos(profile, slot.rkpCommand);
+      if (custom.length > 0) return custom;
+    }
+  } else {
+    const posCmd = getGridPositionCommand(slot.row, slot.col);
+    const posCombos = resolveCommandCombos(profile, posCmd);
+    if (posCombos.length > 0) return posCombos;
   }
   return [createComboFromSpec(slot.defaultKey)];
 }
@@ -226,35 +259,44 @@ function GridPracticeInner() {
       {
         id: "all-build",
         label: "Xây dựng Đời I–IV",
-        icon: "/assets/aoe4/buildings/house.png",
-        searchTerms: ["build", "age", "xay nha"],
+        subLabel: "Villager Build Menus (I–IV)",
+        icon: "/assets/aoe4/abilities/age-1.png",
+        searchTerms: ["build", "age", "xay nha", "doi 1", "doi 2", "doi 3", "doi 4"],
       },
       ...GRID_CONTEXTS.map((ctx) => ({
         id: ctx.id,
-        label: ctx.nameVi,
+        label: resolveContextTitleForCiv(selectedCivCode, ctx.id),
         subLabel: ctx.nameEn,
         icon: ctx.icon,
+        searchTerms: [ctx.id, ctx.nameVi, ctx.nameEn],
       })),
     ],
-    []
+    [selectedCivCode]
   );
 
   const buildingPrefixButtons = useMemo<PrefixButtonItem[]>(() => {
     const list: PrefixButtonItem[] = [];
+    const seenCommands = new Set<string>();
     for (const ctx of GRID_CONTEXTS) {
-      if (!ctx.triggerCommand) continue;
+      if (!ctx.triggerCommand || seenCommands.has(ctx.triggerCommand)) continue;
       const combos = resolveTriggerCombos(
         activeProfile,
         ctx.triggerCommand,
         ctx.triggerKeyFallback
       );
       if (combos.length === 0) continue;
-      const shortName = ctx.nameVi
-        .replace(/\s*\([^)]*\)/g, "")
-        .replace(/^Nâng cấp\s+/i, "")
-        .replace(/^Xưởng vũ khí công thành$/i, "Xưởng CT")
-        .trim();
-      list.push({ id: ctx.id, label: shortName, combos, primary: combos[0] });
+      seenCommands.add(ctx.triggerCommand);
+      const shortName =
+        TRIGGER_BUTTON_SHORT_LABEL[ctx.triggerCommand] ??
+        ctx.triggerLabelVi ??
+        ctx.nameVi.replace(/\s*\([^)]*\)/g, "").trim();
+      list.push({
+        id: ctx.triggerCommand,
+        commandId: ctx.triggerCommand,
+        label: shortName,
+        combos,
+        primary: combos[0],
+      });
     }
     return list;
   }, [activeProfile]);
@@ -270,28 +312,57 @@ function GridPracticeInner() {
       const ctxMeta = GRID_CONTEXTS.find((c) => c.id === ctxId);
       if (!ctxMeta) continue;
       const slots = resolveGridForCiv(selectedCivCode, ctxId);
+      if (slots.length === 0) continue;
+      const contextTitleVi = resolveContextTitleForCiv(selectedCivCode, ctxId);
 
-      let prefixStep: GridDrillStep | null = null;
+      const prefixSteps: GridDrillStep[] = [];
       if (requirePrefix) {
         if (ctxMeta.ageMenuKey) {
-          const combo = createComboFromSpec(ctxMeta.ageMenuKey);
-          prefixStep = {
-            labelVi: ctxMeta.nameVi.split("—")[1]?.trim() ?? ctxMeta.nameVi,
-            combos: [combo],
-            primary: combo,
-          };
-        } else if (ctxMeta.triggerCommand) {
-          const triggerCombos = resolveTriggerCombos(
-            activeProfile,
-            ctxMeta.triggerCommand,
-            ctxMeta.triggerKeyFallback
-          );
-          if (triggerCombos.length > 0) {
-            prefixStep = {
-              labelVi: ctxMeta.nameVi,
-              combos: triggerCombos,
-              primary: triggerCombos[0],
-            };
+          const ageCombos = resolveAgeMenuCombos(activeProfile, ctxMeta);
+          if (ageCombos.length > 0) {
+            prefixSteps.push({
+              kind: "age-menu",
+              labelVi:
+                ctxMeta.triggerLabelVi ??
+                ctxMeta.nameVi.split("—")[1]?.trim() ??
+                ctxMeta.nameVi,
+              commandId: AGE_INLINE_MENU_COMMAND[ctxId],
+              combos: ageCombos,
+              primary: ageCombos[0],
+            });
+          }
+        } else {
+          if (ctxMeta.triggerCommand) {
+            const triggerCombos = resolveTriggerCombos(
+              activeProfile,
+              ctxMeta.triggerCommand,
+              ctxMeta.triggerKeyFallback
+            );
+            if (triggerCombos.length > 0) {
+              prefixSteps.push({
+                kind: "trigger",
+                labelVi: ctxMeta.triggerLabelVi ?? contextTitleVi,
+                commandId: ctxMeta.triggerCommand,
+                combos: triggerCombos,
+                primary: triggerCombos[0],
+              });
+            }
+          }
+          if (ctxMeta.secondaryPanelCommand) {
+            const secCombos = resolveTriggerCombos(
+              activeProfile,
+              ctxMeta.secondaryPanelCommand,
+              ctxMeta.secondaryPanelKeyFallback ?? "Y"
+            );
+            if (secCombos.length > 0) {
+              prefixSteps.push({
+                kind: "secondary",
+                labelVi: ctxMeta.secondaryPanelLabelVi ?? "Mở bảng phụ",
+                commandId: ctxMeta.secondaryPanelCommand,
+                combos: secCombos,
+                primary: secCombos[0],
+              });
+            }
           }
         }
       }
@@ -299,17 +370,20 @@ function GridPracticeInner() {
       for (const slot of slots) {
         const slotCombos = resolveSlotCombos(activeProfile, slot);
         const slotStep: GridDrillStep = {
+          kind: "slot",
           labelVi: slot.nameVi,
+          commandId: slot.rkpCommand,
           combos: slotCombos,
           primary: slotCombos[0],
         };
-        const steps = prefixStep ? [prefixStep, slotStep] : [slotStep];
+        const steps = [...prefixSteps, slotStep];
 
         targets.push({
           id: `grid:${selectedCivCode}:${ctxId}:${slot.id}`,
           slot,
           contextId: ctxId,
-          contextNameVi: ctxMeta.nameVi,
+          contextNameVi: contextTitleVi,
+          contextNoteVi: ctxMeta.contextNoteVi,
           steps,
         });
       }
@@ -569,17 +643,30 @@ function GridPracticeInner() {
     clearStickyFnRef.current = clearStickyModifiers;
   }, [clearStickyModifiers]);
 
+  const reveal = status === "wrong" || status === "correct";
+  const isAtFinalGridStep =
+    currentTarget !== null && stepIdx === currentTarget.steps.length - 1;
+  const isBuildContext = Boolean(
+    currentTarget?.contextId.startsWith("build-age-")
+  );
+  const isShowingVillagerStep0 =
+    currentTarget !== null &&
+    isBuildContext &&
+    requirePrefix &&
+    stepIdx === 0 &&
+    status !== "correct";
+
   const visibleContextSlots = useMemo(() => {
+    if (isShowingVillagerStep0) {
+      return resolveGridForCiv(selectedCivCode, "villager-card");
+    }
     const ctxId =
       currentTarget?.contextId ??
       (selectedContext === "all-build" ? "build-age-1" : selectedContext);
     return resolveGridForCiv(selectedCivCode, ctxId);
-  }, [currentTarget, selectedCivCode, selectedContext]);
+  }, [currentTarget, isShowingVillagerStep0, selectedCivCode, selectedContext]);
 
-  const resolvedKeyBySlotId = useMemo<
-    Readonly<Record<string, string>> | undefined
-  >(() => {
-    if (!activeProfile.fullyRemappable) return undefined;
+  const resolvedKeyBySlotId = useMemo<Readonly<Record<string, string>>>(() => {
     const map: Record<string, string> = {};
     for (const slot of visibleContextSlots) {
       const combos = resolveSlotCombos(activeProfile, slot);
@@ -590,21 +677,18 @@ function GridPracticeInner() {
     return map;
   }, [activeProfile, visibleContextSlots]);
 
-  const reveal = status === "wrong" || status === "correct";
-  const isAtFinalGridStep =
-    currentTarget !== null && stepIdx === currentTarget.steps.length - 1;
-  const isBuildContext = Boolean(
-    currentTarget?.contextId.startsWith("build-age-")
-  );
   const showPhonePrefixBar =
     Boolean(currentTarget) &&
     device.hideGridKeyboard &&
     requirePrefix &&
+    !isBuildContext &&
     (currentTarget?.steps.length ?? 0) > 1;
-  const activePrefixButtons = isBuildContext
-    ? BUILD_AGE_PREFIX_BUTTONS
-    : buildingPrefixButtons;
   const isTouch = device.inputModality === "touch";
+
+  const activeCiv = useMemo(
+    () => CIVILIZATIONS.find((c) => c.code === selectedCivCode) ?? CIVILIZATIONS[0],
+    [selectedCivCode]
+  );
 
   const stepBadges = useMemo<Readonly<Record<string, readonly number[]>>>(() => {
     if (!currentTarget) return EMPTY_BADGES;
@@ -644,9 +728,8 @@ function GridPracticeInner() {
     return EMPTY_STRING_SET;
   }, [status, wrongInfo]);
 
-  const handlePrefixButtonClick = useCallback(
-    (btn: PrefixButtonItem) => {
-      const combo = btn.primary;
+  const fireComboInput = useCallback(
+    (combo: NormalizedKeyCombo) => {
       if (combo.ctrl || combo.shift || combo.alt) {
         clearStickyModifiers();
         handleInput({
@@ -665,39 +748,76 @@ function GridPracticeInner() {
     [clearStickyModifiers, handleInput, handleVirtualKeyClick]
   );
 
+  const handlePrefixButtonClick = useCallback(
+    (btn: PrefixButtonItem) => {
+      fireComboInput(btn.primary);
+    },
+    [fireComboInput]
+  );
+
+  const handleSecondaryButtonClick = useCallback(() => {
+    if (!currentStep || currentStep.kind !== "secondary") return;
+    fireComboInput(currentStep.primary);
+  }, [currentStep, fireComboInput]);
+
   const handleSlotClick = useCallback(
     (slot: GridSlotItem) => {
-      if (!currentStep || !isAtFinalGridStep) return;
+      if (!currentStep || (!isAtFinalGridStep && !isShowingVillagerStep0)) {
+        return;
+      }
       const combos = resolveSlotCombos(activeProfile, slot);
       const combo = combos[0];
       if (!combo) return;
-      if (combo.ctrl || combo.shift || combo.alt) {
-        clearStickyModifiers();
-        handleInput({
-          code: combo.code,
-          isMouse: combo.isMouse,
-          mouseButton: combo.mouseButton,
-          ctrl: combo.ctrl,
-          shift: combo.shift,
-          alt: combo.alt,
-          timestamp: Date.now(),
-        });
-        return;
-      }
-      handleVirtualKeyClick(combo.code, combo.isMouse, combo.mouseButton);
+      fireComboInput(combo);
     },
     [
       activeProfile,
-      clearStickyModifiers,
       currentStep,
-      handleInput,
-      handleVirtualKeyClick,
+      fireComboInput,
       isAtFinalGridStep,
+      isShowingVillagerStep0,
     ]
   );
 
   const stageTone: ArenaStageTone =
     status === "awaiting-double-tap" ? "double-tap" : status;
+
+  const blindBuildStep0 =
+    isShowingVillagerStep0 &&
+    selectedContext === "all-build" &&
+    preferences.hintLevel === "hide" &&
+    !reveal;
+
+  const cardTitleVi = isShowingVillagerStep0
+    ? "Thẻ lệnh Dân làng — Chọn Menu Đời (Q/W/E/R)"
+    : (currentTarget?.contextNameVi ?? "Thẻ Lệnh AOE4 (3×5 Grid)");
+
+  const cardActiveSlotId = isShowingVillagerStep0
+    ? `vil-${currentTarget.contextId}`
+    : currentTarget && (isAtFinalGridStep || reveal)
+      ? currentTarget.slot.id
+      : null;
+
+  const cardInteractiveNow = isAtFinalGridStep || isShowingVillagerStep0;
+
+  const isSecondaryStepActive =
+    currentStep?.kind === "secondary" && status !== "correct";
+  const isWrongSecondary =
+    isSecondaryStepActive &&
+    status === "wrong" &&
+    wrongInfo !== null &&
+    currentStep.combos.some(
+      (c) =>
+        c.code === wrongInfo.code &&
+        c.ctrl === wrongInfo.ctrl &&
+        c.shift === wrongInfo.shift &&
+        c.alt === wrongInfo.alt
+    );
+  const isTargetSecondary =
+    isSecondaryStepActive && (preferences.hintLevel !== "hide" || reveal);
+  const isFadedSecondary =
+    isTargetSecondary && preferences.hintLevel === "fade" && !reveal;
+  const hideSecondaryLabel = preferences.hintLevel === "hide" && !reveal;
 
   return (
     <div className="flex flex-1 flex-col justify-between gap-4">
@@ -731,13 +851,13 @@ function GridPracticeInner() {
                 setSelectedContext(id as GridContextType | "all-build")
               }
               searchable
-              searchPlaceholder="Tìm bảng (doi 1, nha linh, lo ren...)"
+              searchPlaceholder="Tìm bảng (doi 1, nha linh, lo ren, cong thanh...)"
             />
 
             <AppTooltip
               content={
                 requirePrefix
-                  ? "Đang bật 2 bước thực chiến: bấm phím mở Đời (Q/W/E/R) hoặc chọn nhà (5–9) trước rồi bấm lệnh"
+                  ? "Đang bật đủ bước thực chiến: mở Đời (Q/W/E/R), chọn nhà (5–9/F2–F5/Ctrl+5) hoặc bảng phụ (Y) trước rồi bấm lệnh"
                   : "Đang bật 1 bước nhanh: chỉ bấm phím vị trí trong thẻ 3×5"
               }
             >
@@ -752,7 +872,7 @@ function GridPracticeInner() {
                     : "border-border bg-background/75 text-muted hover:text-foreground"
                 )}
               >
-                {requirePrefix ? "2 bước" : "1 bước"}
+                {requirePrefix ? "Đủ bước" : "1 bước"}
               </button>
             </AppTooltip>
           </>
@@ -776,6 +896,25 @@ function GridPracticeInner() {
         }
       />
 
+      {/* Empty State when chosen civ genuinely lacks the selected building (e.g. Mongols + University) */}
+      {!currentTarget && (
+        <div className="mx-auto my-auto flex max-w-md flex-col items-center gap-3 rounded-2xl border border-border bg-surface/90 p-6 text-center shadow-sm">
+          <p className="text-sm font-bold text-foreground">
+            {activeCiv.nameVi} không có bảng lệnh này trong AOE4
+          </p>
+          <p className="text-xs leading-relaxed text-muted">
+            {activeCiv.hotkeyTipVi}
+          </p>
+          <button
+            type="button"
+            onClick={() => setSelectedContext("all-build")}
+            className="touch-key mt-1 inline-flex h-9 items-center rounded-xl border border-amber-400/60 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/25 dark:text-amber-300 cursor-pointer"
+          >
+            Chuyển về Xây dựng Đời I–IV
+          </button>
+        </div>
+      )}
+
       {/* Open Split Stage: Target Focus + Authentic 3×5 Command Card */}
       {currentTarget && (
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
@@ -783,9 +922,14 @@ function GridPracticeInner() {
             tone={stageTone}
             iconSrc={currentTarget.slot.icon}
             iconAlt={currentTarget.slot.nameVi}
-            eyebrow={`${currentTarget.contextNameVi} · Đời ${currentTarget.slot.age}`}
+            eyebrow={
+              blindBuildStep0
+                ? "Xây dựng Đời I–IV · Chọn Menu Đời trên thẻ Dân làng"
+                : `${currentTarget.contextNameVi} · Đời ${currentTarget.slot.age}`
+            }
             title={currentTarget.slot.nameVi}
             subtitle={currentTarget.slot.nameEn}
+            note={currentTarget.contextNoteVi}
             compact={device.hideGridKeyboard}
             className="lg:col-span-7"
             feedback={
@@ -828,16 +972,18 @@ function GridPracticeInner() {
                     {missCountOnCurrent >= 2 && (
                       <span className="text-[11px] text-amber-500">
                         {isTouch ? (
-                          stepIdx === 0 && showPhonePrefixBar ? (
-                            "Chạm nút Bước 1 sáng vàng ở trên hoặc bấm nút mũi tên để bỏ qua."
+                          isShowingVillagerStep0 ? (
+                            "Chạm ô Menu Đời sáng vàng trên thẻ Dân làng 3×5 hoặc bấm nút mũi tên để bỏ qua."
+                          ) : !isAtFinalGridStep && showPhonePrefixBar ? (
+                            "Chạm nút sáng vàng ở khung Bước phía trên hoặc bấm nút mũi tên để bỏ qua."
                           ) : (
                             "Chạm ô sáng vàng trên thẻ 3×5 hoặc bấm nút mũi tên để bỏ qua."
                           )
                         ) : (
                           <>
-                            {isAtFinalGridStep
+                            {cardInteractiveNow
                               ? "Click ô sáng vàng trên thẻ 3×5 hoặc nhấn "
-                              : "Bấm phím Bước 1 sáng vàng trên bàn phím hoặc nhấn "}
+                              : `Bấm phím Bước ${stepIdx + 1} sáng vàng trên bàn phím hoặc nhấn `}
                             <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px]">
                               →
                             </kbd>{" "}
@@ -858,6 +1004,15 @@ function GridPracticeInner() {
                 const active = status !== "correct" && idx === stepIdx;
                 const showKey =
                   done || reveal || preferences.hintLevel !== "hide";
+                const stepLabel =
+                  s.kind === "age-menu" &&
+                  selectedContext === "all-build" &&
+                  !done &&
+                  !reveal &&
+                  preferences.hintLevel === "hide"
+                    ? "Menu Đời"
+                    : s.labelVi;
+
                 return (
                   <div key={idx} className="flex items-center gap-1.5">
                     {idx > 0 && (
@@ -877,7 +1032,7 @@ function GridPracticeInner() {
                             : "border-border bg-surface/70 text-muted"
                       )}
                     >
-                      <span>{s.labelVi}</span>
+                      <span>{stepLabel}</span>
                       {showKey ? (
                         <KeycapBadge
                           combo={s.primary}
@@ -911,130 +1066,161 @@ function GridPracticeInner() {
           </ArenaStage>
 
           <div className="space-y-2.5 lg:col-span-5">
-            {/* Phone Portrait Touch Step-1 Prefix Bar (directly above 3x5 Grid) */}
-            {showPhonePrefixBar && activePrefixButtons.length > 0 && (
+            {/* Phone Portrait Touch Multi-Step Prefix Bar (Trigger + Secondary Y Panel) */}
+            {showPhonePrefixBar && currentStep && (
               <div className="rounded-2xl border border-border bg-surface/95 p-2.5 shadow-sm">
                 <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold">
                   <span className="text-muted">
-                    {isBuildContext
-                      ? "Bước 1 · Chọn Đời xây dựng"
-                      : "Bước 1 · Chọn công trình"}
+                    {isAtFinalGridStep || status === "correct"
+                      ? `Đã mở ${currentTarget.steps
+                          .slice(0, -1)
+                          .map((s) => s.primary.shortLabel)
+                          .join(" → ")}`
+                      : currentStep.kind === "secondary"
+                        ? `Bước ${stepIdx + 1}/${currentTarget.steps.length} · Mở bảng phụ`
+                        : `Bước ${stepIdx + 1}/${currentTarget.steps.length} · Chọn công trình`}
                   </span>
-                  {stepIdx > 0 || status === "correct" ? (
+                  {isAtFinalGridStep || status === "correct" ? (
                     <span className="text-emerald-500">Xong ✓</span>
                   ) : (
                     <span className="text-amber-500">Chạm mở trước</span>
                   )}
                 </div>
-                <div
-                  className={cn(
-                    "grid gap-1.5",
-                    isBuildContext
-                      ? "grid-cols-4"
-                      : "grid-cols-3 min-[400px]:grid-cols-4"
-                  )}
-                >
-                  {activePrefixButtons.map((btn) => {
-                    const isExpectedCtx = currentTarget.contextId === btn.id;
-                    const isStep1Done = stepIdx > 0 || status === "correct";
-                    const isDoneBtn = isStep1Done && isExpectedCtx;
-                    const isWrongBtn =
-                      status === "wrong" &&
-                      stepIdx === 0 &&
-                      wrongInfo !== null &&
-                      btn.combos.some(
-                        (c) =>
-                          c.code === wrongInfo.code &&
-                          c.ctrl === wrongInfo.ctrl &&
-                          c.shift === wrongInfo.shift &&
-                          c.alt === wrongInfo.alt
-                      );
-                    const isTargetBtn =
-                      stepIdx === 0 &&
-                      status !== "correct" &&
-                      isExpectedCtx &&
-                      (preferences.hintLevel !== "hide" || reveal);
-                    const isFadedTarget =
-                      isTargetBtn && preferences.hintLevel === "fade" && !reveal;
-                    const hideHintLabel =
-                      preferences.hintLevel === "hide" &&
-                      !reveal &&
-                      !isDoneBtn;
-                    const fadeHintLabel =
-                      preferences.hintLevel === "fade" &&
-                      !reveal &&
-                      !isDoneBtn;
 
-                    return (
-                      <button
-                        key={btn.id}
-                        type="button"
-                        title={
-                          hideHintLabel
-                            ? btn.primary.shortLabel
-                            : `${btn.label} (${btn.primary.shortLabel})`
-                        }
-                        onClick={() => handlePrefixButtonClick(btn)}
+                {isSecondaryStepActive ? (
+                  <button
+                    type="button"
+                    onClick={handleSecondaryButtonClick}
+                    className={cn(
+                      "aoe-keycap touch-key flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      isWrongSecondary
+                        ? "border-rose-400 bg-rose-500/20 text-rose-500 ring-1 ring-rose-400/70 animate-shake"
+                        : isTargetSecondary
+                          ? isFadedSecondary
+                            ? "border-amber-400/50 bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                            : "border-amber-400 bg-amber-500/20 text-amber-700 dark:text-amber-300 ring-2 ring-amber-400/75 shadow-[0_0_14px_rgba(245,180,45,0.25)]"
+                          : "border-border bg-surface-secondary text-foreground"
+                    )}
+                  >
+                    <span className="rounded-md bg-slate-950/85 px-1.5 py-0.5 font-mono text-xs font-bold text-amber-200">
+                      {currentStep.primary.shortLabel}
+                    </span>
+                    {!hideSecondaryLabel && (
+                      <span
                         className={cn(
-                          "aoe-keycap touch-key relative flex min-h-[40px] flex-col items-center justify-center rounded-xl border px-1 py-1 text-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                          isDoneBtn
-                            ? "border-emerald-400 bg-emerald-500/20 text-emerald-500 ring-1 ring-emerald-400/60"
-                            : isWrongBtn
+                          "line-clamp-2 text-xs font-bold leading-tight",
+                          isFadedSecondary && "opacity-60"
+                        )}
+                      >
+                        {currentStep.labelVi}
+                      </span>
+                    )}
+                  </button>
+                ) : currentStep.kind === "trigger" &&
+                  status !== "correct" &&
+                  buildingPrefixButtons.length > 0 ? (
+                  <div className="grid grid-cols-3 gap-1.5 min-[400px]:grid-cols-4">
+                    {buildingPrefixButtons.map((btn) => {
+                      const isExpectedBtn =
+                        currentStep.commandId === btn.commandId;
+                      const isWrongBtn =
+                        status === "wrong" &&
+                        wrongInfo !== null &&
+                        btn.combos.some(
+                          (c) =>
+                            c.code === wrongInfo.code &&
+                            c.ctrl === wrongInfo.ctrl &&
+                            c.shift === wrongInfo.shift &&
+                            c.alt === wrongInfo.alt
+                        );
+                      const isTargetBtn =
+                        isExpectedBtn &&
+                        (preferences.hintLevel !== "hide" || reveal);
+                      const isFadedTarget =
+                        isTargetBtn &&
+                        preferences.hintLevel === "fade" &&
+                        !reveal;
+                      const hideHintLabel =
+                        preferences.hintLevel === "hide" && !reveal;
+                      const fadeHintLabel =
+                        preferences.hintLevel === "fade" && !reveal;
+
+                      return (
+                        <button
+                          key={btn.id}
+                          type="button"
+                          onClick={() => handlePrefixButtonClick(btn)}
+                          className={cn(
+                            "aoe-keycap touch-key relative flex min-h-[42px] flex-col items-center justify-center rounded-xl border px-1 py-1 text-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                            isWrongBtn
                               ? "border-rose-400 bg-rose-500/20 text-rose-500 ring-1 ring-rose-400/70 animate-shake"
                               : isTargetBtn
                                 ? isFadedTarget
                                   ? "border-amber-400/50 bg-amber-500/15 text-amber-600 dark:text-amber-400"
                                   : "border-amber-400 bg-amber-500/20 text-amber-700 dark:text-amber-300 ring-2 ring-amber-400/75 shadow-[0_0_14px_rgba(245,180,45,0.25)]"
                                 : "border-border bg-surface-secondary text-foreground"
-                        )}
-                      >
-                        {hideHintLabel ? (
-                          <span className="font-mono text-xs font-bold leading-none">
-                            {btn.primary.shortLabel}
-                          </span>
-                        ) : (
-                          <>
-                            <span
-                              className={cn(
-                                "max-w-full truncate text-[10px] font-bold leading-tight min-[390px]:text-[11px]",
-                                fadeHintLabel && "opacity-55"
-                              )}
-                            >
-                              {isBuildContext
-                                ? `${btn.label} (${btn.primary.shortLabel})`
-                                : btn.label}
+                          )}
+                        >
+                          {hideHintLabel ? (
+                            <span className="font-mono text-xs font-bold leading-none">
+                              {btn.primary.shortLabel}
                             </span>
-                            {!isBuildContext && (
+                          ) : (
+                            <>
+                              <span
+                                className={cn(
+                                  "line-clamp-2 max-w-full text-[10px] font-bold leading-tight min-[390px]:text-[11px]",
+                                  fadeHintLabel && "opacity-55"
+                                )}
+                              >
+                                {btn.label}
+                              </span>
                               <span className="mt-0.5 font-mono text-[10px] font-semibold opacity-80">
                                 {btn.primary.shortLabel}
                               </span>
-                            )}
-                          </>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                            </>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {currentTarget.steps.slice(0, -1).map((s, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/60 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-500"
+                      >
+                        <span className="line-clamp-2 leading-tight">
+                          {s.labelVi}
+                        </span>
+                        <span className="font-mono font-bold">
+                          ({s.primary.shortLabel})
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             <CommandCardGrid
               slots={visibleContextSlots}
-              titleVi={currentTarget.contextNameVi}
-              activeSlotId={
-                isAtFinalGridStep || reveal ? currentTarget.slot.id : null
-              }
+              titleVi={cardTitleVi}
+              activeSlotId={cardActiveSlotId}
               correctSlotId={status === "correct" ? currentTarget.slot.id : null}
               wrongKeyLabel={
-                status === "wrong" && isAtFinalGridStep
+                status === "wrong" && cardInteractiveNow
                   ? wrongInfo?.label
                   : null
               }
               wrongKeyCode={
-                status === "wrong" && isAtFinalGridStep ? wrongInfo?.code : null
+                status === "wrong" && cardInteractiveNow
+                  ? wrongInfo?.code
+                  : null
               }
               resolvedKeyBySlotId={resolvedKeyBySlotId}
-              stepDisabled={!isAtFinalGridStep && status !== "correct"}
+              stepDisabled={!cardInteractiveNow && status !== "correct"}
               hintLevel={preferences.hintLevel}
               revealAnswer={reveal}
               onSlotClick={handleSlotClick}
@@ -1044,7 +1230,7 @@ function GridPracticeInner() {
       )}
 
       {/* Visual Keyboard / Touch Surface (hidden on Phone Portrait touch where 3x5 card is the direct pad) */}
-      {!device.hideGridKeyboard && (
+      {!device.hideGridKeyboard && currentTarget && (
         <ResponsiveKeyboardSurface
           targetCombos={targetCombos}
           correctCodes={correctCodes}

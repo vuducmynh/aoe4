@@ -218,8 +218,9 @@ export const KeycapButton = memo(function KeycapButton({
     return (
       <div
         aria-disabled="true"
+        data-key-code={code}
+        data-key-label={label}
         style={flexStyle}
-        title="Phím Fn (phần cứng)"
         className={sharedClass}
       >
         <span className={labelClass}>{label}</span>
@@ -231,13 +232,14 @@ export const KeycapButton = memo(function KeycapButton({
     <button
       type="button"
       data-key-code={code}
+      data-key-label={label}
+      data-key-hint={showValdemarHints && hint ? hint : undefined}
       data-pressed={isPressed ? "true" : "false"}
       aria-pressed={isLatched || undefined}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
       onClick={handleClick}
       style={flexStyle}
-      title={hint ? `${label} — ${hint}` : label}
       className={sharedClass}
     >
       <KeycapOverlays

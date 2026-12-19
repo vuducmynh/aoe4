@@ -337,15 +337,53 @@ export function ProfileDrawer({
                         : "border-dashed border-border/60 bg-background/25 opacity-60"
                     )}
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <AoeIcon src={row.meta.icon} alt={row.meta.nameVi} size={28} rounded="sm" />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-bold">{row.meta.shortVi}</div>
-                        <div className="truncate text-[10px] text-muted">
-                          {row.meta.nameVi}
+                    <AppTooltip
+                      placement="left"
+                      delay={160}
+                      shouldSkipAnimation
+                      triggerClassName="flex min-w-0 flex-1"
+                      content={
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-bold leading-snug text-overlay-foreground">
+                              {row.meta.nameVi}
+                            </span>
+                            <KeycapBadge
+                              combo={row.primary}
+                              size="sm"
+                              tone="accent"
+                              className="shrink-0"
+                            />
+                          </div>
+                          <div className="text-[11px] font-normal text-muted">
+                            {row.meta.nameEn}
+                          </div>
+                          {row.meta.valdemarNoteVi && (
+                            <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+                              {row.meta.valdemarNoteVi}
+                            </p>
+                          )}
+                        </div>
+                      }
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                        <AoeIcon
+                          src={row.meta.icon}
+                          alt={row.meta.nameVi}
+                          size={28}
+                          rounded="sm"
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0">
+                          <div className="line-clamp-2 text-xs font-bold leading-snug">
+                            {row.meta.shortVi}
+                          </div>
+                          <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted">
+                            {row.meta.nameVi}
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    </AppTooltip>
 
                     <div className="flex shrink-0 items-center gap-2">
                       <KeycapBadge
@@ -500,22 +538,49 @@ export function ProfileDrawer({
                     {[...profileDiff.changed, ...profileDiff.added, ...profileDiff.removed]
                       .filter((d) => !isSystemNoiseCommand(d.command, d.group))
                       .slice(0, 30)
-                      .map((d) => (
-                        <div
-                          key={d.command}
-                          className="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5"
-                        >
-                          <span className="truncate font-medium">
-                            {getCommandMeta(d.command, d.group).shortVi}
-                          </span>
-                          <span className="shrink-0 font-mono text-[11px]">
-                            <span className="text-muted line-through">
-                              {d.baseCombo}
-                            </span>{" "}
-                            → <span className="font-bold text-amber-500">{d.targetCombo}</span>
-                          </span>
-                        </div>
-                      ))}
+                      .map((d) => {
+                        const diffMeta = getCommandMeta(d.command, d.group);
+                        return (
+                          <AppTooltip
+                            key={d.command}
+                            placement="left"
+                            delay={140}
+                            shouldSkipAnimation
+                            triggerClassName="block w-full min-w-0"
+                            content={
+                              <div className="space-y-0.5">
+                                <div className="font-bold leading-snug">
+                                  {diffMeta.nameVi}
+                                </div>
+                                <div className="text-[11px] font-normal text-muted">
+                                  {diffMeta.nameEn}
+                                </div>
+                                <div className="font-mono text-[11px]">
+                                  <span className="text-muted line-through">
+                                    {d.baseCombo}
+                                  </span>{" "}
+                                  →{" "}
+                                  <span className="font-bold text-amber-500">
+                                    {d.targetCombo}
+                                  </span>
+                                </div>
+                              </div>
+                            }
+                          >
+                            <div className="flex w-full items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5">
+                              <span className="line-clamp-2 font-medium leading-snug">
+                                {diffMeta.shortVi}
+                              </span>
+                              <span className="shrink-0 font-mono text-[11px]">
+                                <span className="text-muted line-through">
+                                  {d.baseCombo}
+                                </span>{" "}
+                                → <span className="font-bold text-amber-500">{d.targetCombo}</span>
+                              </span>
+                            </div>
+                          </AppTooltip>
+                        );
+                      })}
                   </div>
                 </div>
               )}

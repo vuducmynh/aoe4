@@ -73,6 +73,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     shortVi: "Đưa tất cả Dân làng trở lại làm việc",
     nameEn: "Return all Villagers to work (from Seek Shelter)",
     category: "tc-eco",
+    icon: "/assets/aoe4/abilities/return-all-to-work.png",
     defaultIncluded: true,
     valdemarNoteVi:
       "Thả toàn bộ dân đang trú ẩn quay đúng về bãi tài nguyên cũ sau khi địch rút lui.",
@@ -445,15 +446,28 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
   },
   minimap_cycle_zoom_level: {
     command: "minimap_cycle_zoom_level",
-    nameVi: "Chuyển đổi kích thước bản đồ thu nhỏ",
+    nameVi: "Thay đổi kích thước bản đồ thu nhỏ",
     shortVi: "Đổi kích thước Bản đồ mini",
-    nameEn: "Cycle Minimap Size",
+    nameEn: "Change Minimap Size",
     category: "queue-reaction",
     defaultIncluded: true,
     valdemarNoteVi:
       "Phím M phóng to/thu nhỏ minimap nhanh khi đánh đồng đội bản đồ rộng.",
     zone: "thumb-utility",
     priority: 3,
+  },
+  access_secondary_ui_panel: {
+    command: "access_secondary_ui_panel",
+    nameVi: "Mở bảng lệnh phụ",
+    shortVi: "Bảng phụ (Công thành / Nâng cấp)",
+    nameEn: "Access Secondary UI Panel",
+    category: "queue-reaction",
+    defaultIncluded: true,
+    valdemarNoteVi:
+      "Mở bảng phụ (Y) để bộ binh dựng Trục phá ngoài thực địa, nâng cấp Xưởng công thành, Bến tàu hoặc xin quân từ Thành lũy Anh.",
+    zone: "other",
+    priority: 1,
+    aliases: ["y", "secondary", "bang phu", "field siege", "ram", "truc pha", "siege engineering"],
   },
 
   // === 7. NHÓM ĐIỀU KHIỂN & MẸO GHI ĐÈ (CONTROL GROUPS & OVERRIDE) ===
@@ -567,8 +581,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
   },
   select_all: {
     command: "select_all",
-    nameVi: "Chọn tất cả các đơn vị",
-    shortVi: "Chọn tất cả mọi đơn vị",
+    nameVi: "Chọn tất cả đơn vị",
+    shortVi: "Chọn tất cả đơn vị",
     nameEn: "Select all units",
     category: "utility-excluded",
     defaultIncluded: false,
@@ -600,8 +614,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
   },
   ping_attack: {
     command: "ping_attack",
-    nameVi: "Báo hiệu tấn công (Ping)",
-    shortVi: "Ping Tấn công",
+    nameVi: "Ping tấn công",
+    shortVi: "Ping tấn công",
     nameEn: "Attack Ping",
     category: "utility-excluded",
     defaultIncluded: false,
@@ -611,8 +625,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
   },
   ping_defend: {
     command: "ping_defend",
-    nameVi: "Báo hiệu phòng thủ (Ping)",
-    shortVi: "Ping Phòng thủ",
+    nameVi: "Ping phòng thủ",
+    shortVi: "Ping phòng thủ",
     nameEn: "Defend Ping",
     category: "utility-excluded",
     defaultIncluded: false,
@@ -622,9 +636,9 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
   },
   ping_question: {
     command: "ping_question",
-    nameVi: "Báo hiệu cảnh báo / chấm hỏi (Ping)",
-    shortVi: "Ping Cảnh báo",
-    nameEn: "Warning Ping",
+    nameVi: "Ping thông báo",
+    shortVi: "Ping thông báo",
+    nameEn: "Notify Ping",
     category: "utility-excluded",
     defaultIncluded: false,
     valdemarNoteVi: "Phím giao tiếp đồng đội — loại trừ mặc định.",
@@ -711,7 +725,6 @@ const SYSTEM_NOISE_COMMANDS = new Set([
   "pause_menu",
   "toggle_time_display",
   "toggle_diplomacy_panel",
-  "access_secondary_ui_panel",
   "escape",
   "cycle_global_queue",
   "exit_current_inline_menu",
@@ -820,6 +833,7 @@ const SLANG_ALIASES: Record<string, string[]> = {
   subselect_next: ["tab", "cycle", "chuyen tab", "xoay vong"],
   subselect_previous: ["ctrl+tab", "lui tab"],
   minimap_cycle_zoom_level: ["minimap", "ban do", "m"],
+  access_secondary_ui_panel: ["y", "secondary", "bang phu", "ram", "truc pha", "cong thanh", "nang cap", "field siege"],
   hkgroup_set6: ["proxy", "override", "ghi de", "ctrl+6", "tien phuong"],
 };
 
