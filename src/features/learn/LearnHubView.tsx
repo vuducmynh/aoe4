@@ -1,23 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { Button, Card, Checkbox, Chip, ProgressBar, Tabs } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
-  BookOpen01Icon,
   CheckmarkCircle02Icon,
   FlashIcon,
   KeyboardIcon,
   PlayIcon,
   Settings02Icon,
-  SparklesIcon,
   Target01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   COMMANDS_CATALOG,
   getCommandMeta,
+  getCommandSearchFields,
   type HotkeyCommandMeta,
   type TacticalCategoryId,
 } from "@/domains/aoe4";
@@ -31,9 +31,14 @@ import { useApp } from "@/features/app-shell/AppProvider";
 import { InteractiveKeyboard } from "@/features/keyboard";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
+import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
 
-export function LearnHubView() {
+function LearnHubInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const cmdParam = searchParams.get("cmd");
+
   const {
     activeProfile,
     resolvedCombos,
@@ -42,18 +47,39 @@ export function LearnHubView() {
     toggleSettingChecked,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<string>("atlas");
-  const [selectedCategory, setSelectedCategory] = useState<TacticalCategoryId | "all">("all");
-  const [selectedCommandId, setSelectedCommandId] = useState<string>("select_all_town_centers");
+  const [activeTab, setActiveTab] = useState<string>(
+    tabParam === "combos" || tabParam === "settings" ? tabParam : "atlas"
+  );
+  const [selectedCategory, setSelectedCategory] = useState<
+    TacticalCategoryId | "all"
+  >("all");
+  const [atlasQuery, setAtlasQuery] = useState("");
+  const [comboQuery, setComboQuery] = useState("");
+  const [selectedCommandId, setSelectedCommandId] = useState<string>(
+    cmdParam || "select_all_town_centers"
+  );
   const [selectedComboId, setSelectedComboId] = useState<string>(
     resolvedCombos[0]?.id ?? "macro-no-look-villager"
   );
   const [playingStepIdx, setPlayingStepIdx] = useState<number | null>(null);
   const [pressedCodes, setPressedCodes] = useState<Set<string>>(new Set());
 
-  // Build list of active (included & bound) commands for Learn Atlas
+  // Sync URL query params when coming from Ctrl+K quick search
+  useEffect(() => {
+    if (cmdParam) {
+      setActiveTab("atlas");
+      setSelectedCommandId(cmdParam);
+    } else if (tabParam === "atlas" || tabParam === "combos" || tabParam === "settings") {
+      setActiveTab(tabParam);
+    }
+  }, [cmdParam, tabParam]);
+
   const learnItems = useMemo(() => {
-    const items: Array<{ meta: HotkeyCommandMeta; combos: NormalizedKeyCombo[]; primary: NormalizedKeyCombo | null }> = [];
+    const items: Array<{
+      meta: HotkeyCommandMeta;
+      combos: NormalizedKeyCombo[];
+      primary: NormalizedKeyCombo | null;
+    }> = [];
     for (const meta of Object.values(COMMANDS_CATALOG)) {
       if (excludedSet.has(meta.command)) continue;
       const combos = resolveCommandCombos(activeProfile, meta.command);
@@ -64,9 +90,26 @@ export function LearnHubView() {
   }, [activeProfile, excludedSet]);
 
   const filteredItems = useMemo(() => {
-    if (selectedCategory === "all") return learnItems;
-    return learnItems.filter((item) => item.meta.category === selectedCategory);
-  }, [learnItems, selectedCategory]);
+    const byCat =
+      selectedCategory === "all"
+        ? learnItems
+        : learnItems.filter((item) => item.meta.category === selectedCategory);
+    return filterAndSortFuzzy(byCat, atlasQuery, (item) =>
+      getCommandSearchFields(item.meta, item.primary?.displayLabel)
+    );
+  }, [learnItems, selectedCategory, atlasQuery]);
+
+  const filteredCombos = useMemo(
+    () =>
+      filterAndSortFuzzy(resolvedCombos, comboQuery, (c) => [
+        c.titleVi,
+        c.subtitleVi,
+        c.category,
+        ...c.steps.map((s) => s.labelVi),
+        ...c.steps.map((s) => s.primary?.shortLabel ?? ""),
+      ]),
+    [resolvedCombos, comboQuery]
+  );
 
   const inspectedItem = useMemo(() => {
     const found = learnItems.find((i) => i.meta.command === selectedCommandId);
@@ -81,7 +124,7 @@ export function LearnHubView() {
     [resolvedCombos, selectedComboId]
   );
 
-  // Live physical key listener in Atlas tab: pressing any key immediately highlights & inspects matching command!
+  // Live physical keyboard inspector in Atlas tab
   useEffect(() => {
     if (activeTab !== "atlas") return;
 
@@ -92,9 +135,9 @@ export function LearnHubView() {
       ) {
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") return;
       setPressedCodes((prev) => new Set(prev).add(e.code));
 
-      // Match against bound commands in Atlas
       const match = learnItems.find((item) =>
         item.combos.some(
           (c) =>
@@ -106,7 +149,12 @@ export function LearnHubView() {
         )
       );
       if (match) {
-        if (e.ctrlKey || /^F[1-6]$/.test(e.code) || e.code === "Tab" || e.code === "Space") {
+        if (
+          e.ctrlKey ||
+          /^F[1-6]$/.test(e.code) ||
+          e.code === "Tab" ||
+          e.code === "Space"
+        ) {
           e.preventDefault();
         }
         setSelectedCommandId(match.meta.command);
@@ -129,20 +177,19 @@ export function LearnHubView() {
     };
   }, [activeTab, learnItems]);
 
-  // Animated step playback for Combo Playbook
+  // Step-by-step animated playback for Combo Playbook
   useEffect(() => {
     if (playingStepIdx === null || !selectedCombo) return;
     if (playingStepIdx >= selectedCombo.steps.length) {
-      const resetTimer = window.setTimeout(() => setPlayingStepIdx(null), 700);
+      const resetTimer = window.setTimeout(() => setPlayingStepIdx(null), 650);
       return () => window.clearTimeout(resetTimer);
     }
     const timer = window.setTimeout(() => {
       setPlayingStepIdx((prev) => (prev === null ? null : prev + 1));
-    }, 1050);
+    }, 950);
     return () => window.clearTimeout(timer);
   }, [playingStepIdx, selectedCombo]);
 
-  // Compute keyboard highlight for Combo tab
   const comboStepBadges = useMemo(() => {
     if (!selectedCombo) return {};
     const badges: Record<string, number[]> = {};
@@ -165,57 +212,22 @@ export function LearnHubView() {
       .filter((c): c is NormalizedKeyCombo => Boolean(c));
   }, [selectedCombo, playingStepIdx]);
 
-  // Settings checklist progress
   const checkedCount = preferences.checkedSettingsIds.length;
   const totalSettings = VALDEMAR_SETTINGS_GUIDE.length;
   const settingsProgress = Math.round((checkedCount / totalSettings) * 100);
 
   const handleAtlasKeyClick = (code: string, isMouse?: boolean) => {
     const match = learnItems.find((item) =>
-      item.combos.some((c) => c.code === code && Boolean(c.isMouse) === Boolean(isMouse))
+      item.combos.some(
+        (c) => c.code === code && Boolean(c.isMouse) === Boolean(isMouse)
+      )
     );
-    if (match) {
-      setSelectedCommandId(match.meta.command);
-    }
+    if (match) setSelectedCommandId(match.meta.command);
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-[var(--border)] bg-gradient-to-br from-[var(--surface)] via-[var(--surface)] to-amber-500/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <Chip size="sm" color="accent" variant="soft">
-              <Chip.Label>Chế độ Học trước khi Luyện</Chip.Label>
-            </Chip>
-            <Chip size="sm" variant="soft">
-              <Chip.Label>Chuẩn Tiếng Việt trong game AOE4</Chip.Label>
-            </Chip>
-          </div>
-          <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-            Học hệ thống phím tắt & Tư duy Valdemar
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--muted)]">
-            Hiểu bản chất cách chia đôi bàn phím quanh phím <strong className="text-amber-500">5</strong>, xem trực quan vị trí từng ngón tay trên bàn phím và học chuỗi Combo trước khi vào đấu trường phản xạ.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/solo">
-            <Button variant="secondary" size="sm" className="font-semibold">
-              <HugeiconsIcon icon={Target01Icon} size={16} strokeWidth={2} />
-              Vào Luyện Đơn Lẻ
-            </Button>
-          </Link>
-          <Link href="/combo">
-            <Button variant="primary" size="sm" className="font-semibold">
-              <HugeiconsIcon icon={FlashIcon} size={16} strokeWidth={2} />
-              Vào Luyện Combo
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* Main Learn Tabs */}
+    <div className="space-y-4">
+      {/* Compact Top Bar: Tabs + Direct Practice Shortcuts */}
       <Tabs
         selectedKey={activeTab}
         onSelectionChange={(k) => {
@@ -224,60 +236,72 @@ export function LearnHubView() {
         }}
         variant="primary"
       >
-        <Tabs.ListContainer>
-          <Tabs.List aria-label="Các phần học phím tắt" className="w-full sm:w-auto">
-            <Tabs.Tab id="atlas" className="gap-1.5 font-semibold">
-              <HugeiconsIcon icon={KeyboardIcon} size={16} strokeWidth={2} />
-              <span>Bản đồ Phím Tương tác ({learnItems.length})</span>
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="combos" className="gap-1.5 font-semibold">
-              <HugeiconsIcon icon={FlashIcon} size={16} strokeWidth={2} />
-              <span>Giáo trình Combo ({resolvedCombos.length})</span>
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="settings" className="gap-1.5 font-semibold">
-              <HugeiconsIcon icon={Settings02Icon} size={16} strokeWidth={2} />
-              <span>Cài đặt Game Valdemar ({checkedCount}/{totalSettings})</span>
-              <Tabs.Indicator />
-            </Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="Các phần học" className="w-full sm:w-auto">
+              <Tabs.Tab id="atlas" className="gap-1.5 font-semibold">
+                <HugeiconsIcon icon={KeyboardIcon} size={15} strokeWidth={2} />
+                <span>Bản đồ phím ({learnItems.length})</span>
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="combos" className="gap-1.5 font-semibold">
+                <HugeiconsIcon icon={FlashIcon} size={15} strokeWidth={2} />
+                <span>Combo ({resolvedCombos.length})</span>
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="settings" className="gap-1.5 font-semibold">
+                <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={2} />
+                <span>
+                  Cài đặt game ({checkedCount}/{totalSettings})
+                </span>
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
+
+          <div className="flex shrink-0 gap-2">
+            <Link href="/solo">
+              <Button variant="secondary" size="sm" className="font-semibold">
+                <HugeiconsIcon icon={Target01Icon} size={15} strokeWidth={2} />
+                Luyện phím đơn
+              </Button>
+            </Link>
+            <Link href="/combo">
+              <Button variant="primary" size="sm" className="font-semibold">
+                <HugeiconsIcon icon={FlashIcon} size={15} strokeWidth={2} />
+                Luyện Combo
+              </Button>
+            </Link>
+          </div>
+        </div>
 
         {/* === TAB 1: INTERACTIVE HOTKEY ATLAS === */}
-        <Tabs.Panel id="atlas" className="mt-5 space-y-5">
-          {/* Inspector Card + Visual Keyboard */}
-          <Card variant="default" className="border border-amber-400/35 bg-[var(--surface)] shadow-md">
-            <Card.Content className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3.5">
+        <Tabs.Panel id="atlas" className="mt-4 space-y-4">
+          {/* Clean Inspector Strip */}
+          <Card variant="default" className="border border-amber-400/35 bg-[var(--surface)]">
+            <Card.Content className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
                 <AoeIcon
                   src={inspectedItem.meta.icon}
                   alt={inspectedItem.meta.nameVi}
-                  size={56}
-                  rounded="lg"
+                  size={48}
                 />
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-bold text-[var(--foreground)]">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <h2 className="text-base font-bold sm:text-lg">
                       {inspectedItem.meta.nameVi}
                     </h2>
-                    <span className="rounded-md bg-[var(--surface-secondary)] px-2 py-0.5 text-xs text-[var(--muted)]">
+                    <span className="text-xs text-[var(--muted)]">
                       {inspectedItem.meta.nameEn}
                     </span>
                   </div>
-                  <p className="max-w-3xl text-sm leading-relaxed text-[var(--muted)]">
+                  <p className="mt-0.5 text-xs leading-relaxed text-[var(--muted)] sm:text-sm">
                     {inspectedItem.meta.valdemarNoteVi}
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--muted)]">
-                  Phím trong {activeProfile.name}
-                </span>
+              <div className="shrink-0">
                 <KeycapBadge combo={inspectedItem.primary} size="lg" tone="accent" />
-                <span className="font-mono text-[10px] text-[var(--muted)]">
-                  ID: {inspectedItem.meta.command}
-                </span>
               </div>
             </Card.Content>
           </Card>
@@ -288,54 +312,41 @@ export function LearnHubView() {
             showZoneColors
             showValdemarHints
             onKeyClick={handleAtlasKeyClick}
+            compact
           />
 
-          <p className="text-center text-xs text-[var(--muted)]">
-            Mẹo: Nhấn trực tiếp phím bất kỳ trên bàn phím thật hoặc bấm vào phím ảo ở trên để soi ý nghĩa thực chiến ngay lập tức!
-          </p>
-
-          {/* Tactical Category Filter Chips */}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant={selectedCategory === "all" ? "primary" : "secondary"}
-              onPress={() => setSelectedCategory("all")}
-            >
-              Tất cả nhóm ({learnItems.length})
-            </Button>
-            {HOTKEY_CATEGORY_GROUPS.map((group) => {
-              const count = learnItems.filter((i) => i.meta.category === group.id).length;
-              return (
+          {/* Search + Category Pills */}
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <input
+              type="text"
+              value={atlasQuery}
+              onChange={(e) => setAtlasQuery(e.target.value)}
+              placeholder="Tìm phím (VN không dấu / EN: nha linh, tc, idle, monk, ctrl+f...)"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none sm:max-w-sm"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                size="sm"
+                variant={selectedCategory === "all" ? "primary" : "secondary"}
+                onPress={() => setSelectedCategory("all")}
+              >
+                Tất cả
+              </Button>
+              {HOTKEY_CATEGORY_GROUPS.map((group) => (
                 <Button
                   key={group.id}
                   size="sm"
                   variant={selectedCategory === group.id ? "primary" : "secondary"}
                   onPress={() => setSelectedCategory(group.id)}
                 >
-                  {group.titleVi} ({count})
+                  {group.titleVi.split(":")[0]}
                 </Button>
-              );
-            })}
+              ))}
+            </div>
           </div>
 
-          {/* Group Principle Explanation when specific category selected */}
-          {selectedCategory !== "all" && (
-            <div className="rounded-xl border border-amber-400/30 bg-amber-500/[0.06] p-3.5 text-sm">
-              <div className="font-semibold text-amber-600 dark:text-amber-300">
-                Tư duy Valdemar —{" "}
-                {HOTKEY_CATEGORY_GROUPS.find((g) => g.id === selectedCategory)?.titleVi}
-              </div>
-              <p className="mt-1 text-[var(--muted)]">
-                {
-                  HOTKEY_CATEGORY_GROUPS.find((g) => g.id === selectedCategory)
-                    ?.valdemarPrincipleVi
-                }
-              </p>
-            </div>
-          )}
-
-          {/* Command Cards Grid */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {/* Compact Command Cards */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {filteredItems.map(({ meta, primary }) => {
               const active = meta.command === inspectedItem.meta.command;
               return (
@@ -344,50 +355,51 @@ export function LearnHubView() {
                   type="button"
                   onClick={() => setSelectedCommandId(meta.command)}
                   className={cn(
-                    "group flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all cursor-pointer",
+                    "flex items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer",
                     active
-                      ? "border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/50 shadow-md"
-                      : "border-[var(--border)] bg-[var(--surface)] hover:border-amber-400/40 hover:bg-[var(--surface-secondary)]"
+                      ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
+                      : "border-[var(--border)] bg-[var(--surface)] hover:border-amber-400/40"
                   )}
                 >
-                  <AoeIcon src={meta.icon} alt={meta.nameVi} size={42} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="font-semibold text-sm leading-snug text-[var(--foreground)]">
-                        {meta.shortVi}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <AoeIcon src={meta.icon} alt={meta.nameVi} size={36} rounded="md" />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold">{meta.shortVi}</div>
+                      <div className="truncate text-[11px] text-[var(--muted)]">
+                        {meta.nameVi}
                       </div>
-                      <KeycapBadge
-                        combo={primary}
-                        size="sm"
-                        tone={active ? "accent" : "default"}
-                        className="shrink-0"
-                      />
                     </div>
-                    <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                      Trong game: <span className="text-[var(--foreground)]/80">{meta.nameVi}</span>
-                    </div>
-                    <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--muted)]">
-                      {meta.valdemarNoteVi}
-                    </p>
                   </div>
+                  <KeycapBadge
+                    combo={primary}
+                    size="sm"
+                    tone={active ? "accent" : "default"}
+                    className="shrink-0"
+                  />
                 </button>
               );
             })}
           </div>
         </Tabs.Panel>
 
-        {/* === TAB 2: VALDEMAR COMBO PLAYBOOK === */}
-        <Tabs.Panel id="combos" className="mt-5 space-y-5">
+        {/* === TAB 2: COMBO PLAYBOOK === */}
+        <Tabs.Panel id="combos" className="mt-4 space-y-4">
           {selectedCombo && (
             <>
               <Card variant="default" className="border border-amber-400/35 bg-[var(--surface)]">
-                <Card.Content className="space-y-4 p-4 sm:p-5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex items-start gap-3.5">
-                      <AoeIcon src={selectedCombo.heroIcon} alt={selectedCombo.titleVi} size={54} />
+                <Card.Content className="space-y-3.5 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3">
+                      <AoeIcon
+                        src={selectedCombo.heroIcon}
+                        alt={selectedCombo.titleVi}
+                        size={46}
+                      />
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-lg font-bold">{selectedCombo.titleVi}</h2>
+                          <h2 className="text-base font-bold sm:text-lg">
+                            {selectedCombo.titleVi}
+                          </h2>
                           <Chip
                             size="sm"
                             variant="soft"
@@ -401,51 +413,48 @@ export function LearnHubView() {
                           >
                             <Chip.Label>
                               {selectedCombo.difficulty === "pro"
-                                ? "Nâng cao (Pro)"
+                                ? "Pro"
                                 : selectedCombo.difficulty === "intermediate"
                                   ? "Trung cấp"
                                   : "Cơ bản"}
                             </Chip.Label>
                           </Chip>
-                          <span className="font-mono text-[11px] text-[var(--muted)]">
-                            Video {selectedCombo.timestampRef}
-                          </span>
                         </div>
-                        <p className="mt-1 text-sm text-[var(--muted)]">
-                          {selectedCombo.scenarioVi}
+                        <p className="mt-0.5 text-xs text-[var(--muted)]">
+                          {selectedCombo.proTipVi}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap gap-2">
+                    <div className="flex shrink-0 gap-2">
                       <Button
                         size="sm"
                         variant="secondary"
                         onPress={() => setPlayingStepIdx(0)}
                         className="font-semibold"
                       >
-                        <HugeiconsIcon icon={PlayIcon} size={15} strokeWidth={2} />
+                        <HugeiconsIcon icon={PlayIcon} size={14} strokeWidth={2} />
                         Minh họa từng bước
                       </Button>
                       <Link href={`/combo?id=${selectedCombo.id}`}>
                         <Button size="sm" variant="primary" className="font-semibold">
-                          Luyện Combo này
-                          <HugeiconsIcon icon={ArrowRight01Icon} size={15} strokeWidth={2} />
+                          Luyện ngay
+                          <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={2} />
                         </Button>
                       </Link>
                     </div>
                   </div>
 
-                  {/* Step-by-step Chain Strip */}
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)]/60 p-3">
+                  {/* Visual Sequence Strip */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--background)]/60 p-2.5">
                     {selectedCombo.steps.map((step, idx) => {
                       const isPlaying = playingStepIdx === idx;
                       return (
-                        <div key={step.id} className="flex items-center gap-2">
+                        <div key={step.id} className="flex items-center gap-1.5">
                           {idx > 0 && (
                             <HugeiconsIcon
                               icon={ArrowRight01Icon}
-                              size={16}
+                              size={14}
                               className="text-[var(--muted)]"
                             />
                           )}
@@ -453,39 +462,26 @@ export function LearnHubView() {
                             type="button"
                             onClick={() => setPlayingStepIdx(idx)}
                             className={cn(
-                              "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-all cursor-pointer",
+                              "flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-all cursor-pointer",
                               isPlaying
-                                ? "border-amber-400 bg-amber-500/20 ring-2 ring-amber-400/50 scale-[1.03]"
+                                ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400"
                                 : "border-[var(--border)] bg-[var(--surface)] hover:border-amber-400/50"
                             )}
                           >
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 font-mono text-[11px] font-bold text-amber-500">
-                              {idx + 1}
+                            <span className="font-mono text-[11px] font-bold text-amber-500">
+                              {idx + 1}.
                             </span>
-                            <AoeIcon src={step.icon} alt={step.labelVi} size={28} rounded="md" />
-                            <div>
-                              <div className="text-xs font-semibold leading-tight">
-                                {step.labelVi}
-                              </div>
-                              <div className="mt-1">
-                                <KeycapBadge
-                                  combo={step.primary}
-                                  size="sm"
-                                  tone={isPlaying ? "accent" : "default"}
-                                />
-                              </div>
-                            </div>
+                            <AoeIcon src={step.icon} alt={step.labelVi} size={24} rounded="sm" />
+                            <span className="text-xs font-semibold">{step.labelVi}</span>
+                            <KeycapBadge
+                              combo={step.primary}
+                              size="sm"
+                              tone={isPlaying ? "accent" : "default"}
+                            />
                           </button>
                         </div>
                       );
                     })}
-                  </div>
-
-                  <div className="flex items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-200">
-                    <HugeiconsIcon icon={SparklesIcon} size={16} className="mt-0.5 shrink-0" />
-                    <span>
-                      <strong>Mẹo Valdemar:</strong> {selectedCombo.proTipVi}
-                    </span>
                   </div>
                 </Card.Content>
               </Card>
@@ -495,13 +491,21 @@ export function LearnHubView() {
                 stepBadges={comboStepBadges}
                 showZoneColors
                 showValdemarHints
+                compact
               />
             </>
           )}
 
-          {/* All 14 Combos Selector Grid */}
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {resolvedCombos.map((combo) => {
+          <input
+            type="text"
+            value={comboQuery}
+            onChange={(e) => setComboQuery(e.target.value)}
+            placeholder="Tìm combo (proxy, delhi, tc, relic, 2tc, nha linh, kỵ binh...)"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none sm:max-w-sm"
+          />
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredCombos.map((combo) => {
               const selected = combo.id === selectedCombo?.id;
               return (
                 <button
@@ -512,24 +516,24 @@ export function LearnHubView() {
                     setPlayingStepIdx(null);
                   }}
                   className={cn(
-                    "flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-all cursor-pointer",
+                    "flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 text-left transition-all cursor-pointer",
                     selected
-                      ? "border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/50"
+                      ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
                       : "border-[var(--border)] bg-[var(--surface)] hover:border-amber-400/40"
                   )}
                 >
-                  <div className="flex items-start gap-3">
-                    <AoeIcon src={combo.heroIcon} alt={combo.titleVi} size={42} />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm">{combo.titleVi}</div>
-                      <div className="mt-0.5 text-xs text-[var(--muted)]">
-                        {combo.subtitleVi}
+                  <div className="flex items-center gap-2.5">
+                    <AoeIcon src={combo.heroIcon} alt={combo.titleVi} size={36} rounded="md" />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold">{combo.titleVi}</div>
+                      <div className="truncate text-[11px] text-[var(--muted)]">
+                        {combo.steps.length} bước · Video {combo.timestampRef}
                       </div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
                     {combo.steps.map((s, idx) => (
-                      <span key={s.id} className="inline-flex items-center gap-1">
+                      <span key={s.id} className="inline-flex items-center gap-0.5">
                         {idx > 0 && <span className="text-[10px] text-[var(--muted)]">→</span>}
                         <KeycapBadge combo={s.primary} size="sm" />
                       </span>
@@ -542,47 +546,38 @@ export function LearnHubView() {
         </Tabs.Panel>
 
         {/* === TAB 3: VALDEMAR IN-GAME SETTINGS CHECKLIST === */}
-        <Tabs.Panel id="settings" className="mt-5 space-y-5">
-          <Card variant="default" className="border border-[var(--border)] bg-[var(--surface)]">
-            <Card.Content className="space-y-3 p-5">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-lg font-bold">
-                    Checklist Cài đặt Game Chuẩn Valdemar (Bắt buộc trước khi luyện)
-                  </h2>
-                  <p className="text-sm text-[var(--muted)]">
-                    Tên mục và giá trị đã được đối chiếu <strong>100% đúng giao diện Tiếng Việt chính thức của AOE4</strong>. Đánh dấu từng mục bạn đã chỉnh xong trong game (tự lưu offline).
-                  </p>
-                </div>
-                <Chip color={settingsProgress === 100 ? "success" : "accent"} variant="soft">
-                  <Chip.Label className="font-mono font-bold">
-                    {checkedCount}/{totalSettings} ({settingsProgress}%)
-                  </Chip.Label>
-                </Chip>
+        <Tabs.Panel id="settings" className="mt-4 space-y-4">
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+            <div className="flex-1">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>Tiến độ chỉnh cài đặt trong game AOE4</span>
+                <span className="font-mono text-amber-500">
+                  {checkedCount}/{totalSettings} ({settingsProgress}%)
+                </span>
               </div>
               <ProgressBar
-                aria-label="Tiến độ cài đặt game Valdemar"
+                aria-label="Tiến độ cài đặt game"
                 value={settingsProgress}
                 color={settingsProgress === 100 ? "success" : "accent"}
                 size="sm"
+                className="mt-1.5"
               >
                 <ProgressBar.Track>
                   <ProgressBar.Fill />
                 </ProgressBar.Track>
               </ProgressBar>
-            </Card.Content>
-          </Card>
+            </div>
+          </div>
 
           {(["controls", "camera", "game", "ui"] as const).map((section) => {
             const list = VALDEMAR_SETTINGS_GUIDE.filter((s) => s.section === section);
             const title = list[0]?.sectionTitleVi ?? section;
             return (
-              <div key={section} className="space-y-2.5">
-                <h3 className="flex items-center gap-2 font-display text-base font-bold text-amber-500">
-                  <HugeiconsIcon icon={BookOpen01Icon} size={18} strokeWidth={2} />
+              <div key={section} className="space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-500">
                   {title}
                 </h3>
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
                   {list.map((item) => {
                     const checked = preferences.checkedSettingsIds.includes(item.id);
                     return (
@@ -598,7 +593,7 @@ export function LearnHubView() {
                           }
                         }}
                         className={cn(
-                          "flex items-start gap-3 rounded-xl border p-4 transition-all cursor-pointer",
+                          "flex items-start gap-3 rounded-xl border p-3.5 transition-all cursor-pointer",
                           checked
                             ? "border-emerald-500/45 bg-emerald-500/[0.06]"
                             : "border-[var(--border)] bg-[var(--surface)] hover:border-amber-400/40"
@@ -617,35 +612,22 @@ export function LearnHubView() {
                             </Checkbox.Content>
                           </Checkbox>
                         </div>
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span
                               className={cn(
-                                "font-semibold text-sm",
-                                checked && "line-through opacity-75"
+                                "text-sm font-bold",
+                                checked && "line-through opacity-70"
                               )}
                             >
                               {item.settingNameVi}
                             </span>
-                            {item.critical && (
-                              <Chip size="sm" color="danger" variant="soft">
-                                <Chip.Label>Quan trọng nhất</Chip.Label>
-                              </Chip>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="text-[var(--muted)]">Chọn giá trị:</span>
-                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-600 dark:text-amber-300">
-                              <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} />
+                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-600 dark:text-amber-300">
+                              <HugeiconsIcon icon={CheckmarkCircle02Icon} size={12} />
                               {item.recommendedValueVi}
                             </span>
-                            <span className="text-[11px] text-[var(--muted)]">
-                              ({item.recommendedValueEn})
-                            </span>
                           </div>
-                          <p className="text-xs leading-relaxed text-[var(--muted)]">
-                            {item.whyVi}
-                          </p>
+                          <p className="text-xs text-[var(--muted)]">{item.whyVi}</p>
                         </div>
                       </div>
                     );
@@ -657,5 +639,19 @@ export function LearnHubView() {
         </Tabs.Panel>
       </Tabs>
     </div>
+  );
+}
+
+export function LearnHubView() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-sm text-[var(--muted)]">
+          Đang tải...
+        </div>
+      }
+    >
+      <LearnHubInner />
+    </Suspense>
   );
 }

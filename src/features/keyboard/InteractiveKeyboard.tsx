@@ -197,20 +197,15 @@ export function InteractiveKeyboard({
 
   return (
     <div className="w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-3 sm:p-4 shadow-lg backdrop-blur-md">
-      {/* Header Legend Row */}
+      {/* Compact Zone Legend Row */}
       {showZoneColors && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {ZONE_LEGEND.map((item) => (
-              <span key={item.zone} className="inline-flex items-center gap-1.5">
-                <span className={cn("h-2 w-2 rounded-full", item.dotClass)} />
-                <span>{item.labelVi}</span>
-              </span>
-            ))}
-          </div>
-          <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
-            Bố cục 75% Valdemar (Chia đôi tại phím 5)
-          </span>
+        <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--muted)]">
+          {ZONE_LEGEND.map((item) => (
+            <span key={item.zone} className="inline-flex items-center gap-1.5">
+              <span className={cn("h-2 w-2 rounded-full", item.dotClass)} />
+              <span>{item.labelVi}</span>
+            </span>
+          ))}
         </div>
       )}
 

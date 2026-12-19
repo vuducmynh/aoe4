@@ -4,6 +4,8 @@ import { parseRkpFile, diffRkpProfiles, resolveCommandCombos } from "../index";
 import { VALDY_DEFAULT_RKP_CONTENT } from "../data/valdy-default";
 import { resolveComboLessons } from "../../curriculum/combos";
 import { evaluatePracticeInput } from "../../practice/matcher";
+import { COMMANDS_CATALOG, getCommandSearchFields, isSystemNoiseCommand } from "../../aoe4/commands-catalog";
+import { filterAndSortFuzzy } from "../../../shared/utils/fuzzy-search";
 
 describe("RKP Parser & Curriculum Integration", () => {
   it("parses bundled Valdy.rkp accurately", () => {
@@ -91,5 +93,25 @@ describe("RKP Parser & Curriculum Integration", () => {
       pendingDoubleTap: null,
     });
     assert.equal(mouse5.result.status, "correct");
+  });
+
+  it("supports unaccented Vietnamese, English, slang, and typo-tolerant fuzzy search + hides system noise", () => {
+    const items = Object.values(COMMANDS_CATALOG);
+    const byViNoAccent = filterAndSortFuzzy(items, "nha linh", (m) => getCommandSearchFields(m));
+    assert.equal(byViNoAccent[0]?.command, "pick_all_barracks");
+
+    const bySlang = filterAndSortFuzzy(items, "tc", (m) => getCommandSearchFields(m));
+    assert.equal(bySlang.some((m) => m.command === "select_all_town_centers"), true);
+
+    const byTypoEn = filterAndSortFuzzy(items, "barak", (m) => getCommandSearchFields(m));
+    assert.equal(byTypoEn.some((m) => m.command === "pick_all_barracks"), true);
+
+    const byProxy = filterAndSortFuzzy(items, "proxy", (m) => getCommandSearchFields(m));
+    assert.equal(byProxy[0]?.command, "hkgroup_set6");
+
+    // System noise detection
+    assert.equal(isSystemNoiseCommand("apply_camera_location_1", "camera"), true);
+    assert.equal(isSystemNoiseCommand("global_ability_1", "hud_game"), true);
+    assert.equal(isSystemNoiseCommand("pick_all_barracks", "hud_unit_control"), false);
   });
 });

@@ -29,6 +29,8 @@ export interface HotkeyCommandMeta {
   zone: "left-army" | "center-tc" | "right-prod" | "top-fkeys" | "left-ctrl" | "thumb-utility" | "mouse" | "other";
   /** Relative priority in lessons & drills (1 = essential core) */
   priority: 1 | 2 | 3;
+  /** Extra English/AOE4 slang aliases for fuzzy search (e.g. "tc", "rax", "idle") */
+  aliases?: string[];
 }
 
 export interface GridSlotItem {

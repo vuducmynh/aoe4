@@ -13,32 +13,21 @@ export function PwaUpdateBanner({ pwa }: { pwa: PwaController }) {
 
   return (
     <div className="mb-4">
-      <Alert status="accent" className="border border-amber-400/50 bg-amber-500/10">
+      <Alert status="accent" className="border border-amber-400/50 bg-amber-500/10 py-2.5">
         <Alert.Indicator>
-          <HugeiconsIcon icon={SparklesIcon} size={20} strokeWidth={1.8} />
+          <HugeiconsIcon icon={SparklesIcon} size={18} strokeWidth={1.8} />
         </Alert.Indicator>
         <Alert.Content className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <Alert.Title className="font-semibold text-[var(--foreground)]">
-              Đã có phiên bản build mới sẵn sàng!
-            </Alert.Title>
-            <Alert.Description className="text-xs text-[var(--muted)]">
-              Bản hiện tại <code className="font-mono">{pwa.status.currentBuildId}</code>
-              {pwa.status.remoteBuildId && (
-                <>
-                  {" "}→ bản mới <code className="font-mono text-amber-500">{pwa.status.remoteBuildId}</code>
-                </>
-              )}
-              . Cập nhật ngay để nhận phím tắt, dữ liệu và cache mới nhất (dữ liệu luyện tập của bạn vẫn được giữ nguyên trong IndexedDB).
-            </Alert.Description>
-          </div>
+          <Alert.Title className="text-sm font-semibold text-[var(--foreground)]">
+            Có phiên bản mới — cập nhật để nhận thay đổi mới nhất.
+          </Alert.Title>
           <Button
             variant="primary"
             size="sm"
             onPress={() => void pwa.applyUpdateNow()}
             className="shrink-0 font-semibold"
           >
-            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={16} strokeWidth={2} />
+            <HugeiconsIcon icon={ArrowReloadHorizontalIcon} size={15} strokeWidth={2} />
             Cập nhật ngay
           </Button>
         </Alert.Content>

@@ -472,41 +472,54 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
   hkgroup_set1: {
     command: "hkgroup_set1",
     nameVi: "Đặt nhóm điều khiển 1 cho đơn vị đã chọn",
-    shortVi: "Gán nhóm điều khiển 1 (Quân chủ lực)",
+    shortVi: "Gán nhóm quân 1",
     nameEn: "Set control group 1",
     category: "control-groups",
     icon: "/assets/aoe4/units/spearman.png",
     defaultIncluded: true,
-    valdemarNoteVi:
-      "Ctrl+1: gán nhóm quân chủ lực vào phím 1 (ghi đè phím gán sẵn bộ binh cận chiến). Bấm trên đất trống + Ctrl+1 để xóa ghi đè.",
+    valdemarNoteVi: "Gán quân chủ lực vào nhóm 1 (ghi đè phím sẵn). Click đất trống + Ctrl+1 để xóa ghi đè.",
     zone: "left-army",
     priority: 1,
+    aliases: ["control group", "nhom 1", "ctrl 1"],
+  },
+  hkgroup_set3: {
+    command: "hkgroup_set3",
+    nameVi: "Đặt nhóm điều khiển 3 cho đơn vị đã chọn",
+    shortVi: "Gán nhóm 3 (Lính do thám)",
+    nameEn: "Set control group 3",
+    category: "control-groups",
+    icon: "/assets/aoe4/units/scout.png",
+    defaultIncluded: true,
+    valdemarNoteVi: "Đầu trận gán Lính do thám vào phím 3 để đảo góc máy nhanh.",
+    zone: "left-army",
+    priority: 2,
+    aliases: ["scout", "trinh sat", "nhom 3"],
   },
   hkgroup_focus1: {
     command: "hkgroup_focus1",
     nameVi: "Tập trung vào nhóm điều khiển 1",
-    shortVi: "Nhảy camera tới nhóm quân 1",
+    shortVi: "Nhảy camera tới nhóm 1",
     nameEn: "Focus on control group 1",
     category: "control-groups",
     icon: "/assets/aoe4/units/man-at-arms.png",
     defaultIncluded: true,
-    valdemarNoteVi:
-      "Bấm đúp 1 (1 ×2) để giật camera tức thì lên mặt trận nhóm 1 — nền tảng của kỹ thuật Đảo góc máy (Unit Cycling).",
+    valdemarNoteVi: "Bấm đúp 1 để kéo camera thẳng lên mặt trận nhóm 1.",
     zone: "left-army",
     priority: 1,
+    aliases: ["unit cycling", "dao goc may", "focus 1"],
   },
   hkgroup_focus3: {
     command: "hkgroup_focus3",
     nameVi: "Tập trung vào nhóm điều khiển 3",
-    shortVi: "Nhảy camera tới nhóm 3 (Trinh sát / Công thành)",
+    shortVi: "Nhảy camera tới nhóm 3 (Do thám)",
     nameEn: "Focus on control group 3",
     category: "control-groups",
     icon: "/assets/aoe4/units/scout.png",
     defaultIncluded: true,
-    valdemarNoteVi:
-      "Đầu trận Valdemar gán Lính do thám vào nhóm 3, liên tục đảo 3 ×2 ↔ 5 ×2 giữa do thám cừu và Nhà chính mà không cần chạm minimap.",
+    valdemarNoteVi: "Đảo 3 ×2 ↔ 5 ×2 giữa Lính do thám và Nhà chính không cần chạm minimap.",
     zone: "left-army",
     priority: 1,
+    aliases: ["scout", "trinh sat", "unit cycling"],
   },
   hkgroup_add1: {
     command: "hkgroup_add1",
@@ -516,23 +529,36 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "control-groups",
     icon: "/assets/aoe4/units/spearman.png",
     defaultIncluded: true,
-    valdemarNoteVi:
-      "Shift+1: bổ sung lính tiếp viện mới ra vào nhóm quân 1 mà không ghi đè mất các đơn vị cũ đang có trong nhóm.",
+    valdemarNoteVi: "Shift+1 cộng thêm tiếp viện vào nhóm 1 mà không mất lính cũ.",
     zone: "left-army",
     priority: 2,
+    aliases: ["shift 1", "them quan"],
+  },
+  hkgroup_add4: {
+    command: "hkgroup_add4",
+    nameVi: "Thêm đơn vị đã chọn vào nhóm điều khiển 4",
+    shortVi: "Thêm quân vào nhóm 4 (Kỵ + Do thám)",
+    nameEn: "Add selected unit(s) to control group 4",
+    category: "control-groups",
+    icon: "/assets/aoe4/units/knight.png",
+    defaultIncluded: false,
+    valdemarNoteVi: "Nhờ tắt Nhóm độc quyền, thêm Lính do thám chung vào nhóm 4 Kỵ binh để soi đường trước khi lao vào.",
+    zone: "left-army",
+    priority: 2,
+    aliases: ["shift 4", "cavalry", "ky binh"],
   },
   hkgroup_set6: {
     command: "hkgroup_set6",
-    nameVi: "Đặt / Xóa nhóm điều khiển 6 (Ghi đè Proxy Nhà lính)",
-    shortVi: "Ghi đè / Gỡ nhóm 6 (Proxy Nhà lính)",
+    nameVi: "Đặt / Xóa nhóm điều khiển 6 (Proxy Nhà lính)",
+    shortVi: "Ghi đè / Gỡ nhóm 6 (Proxy)",
     nameEn: "Set / Clear control group 6",
     category: "control-groups",
     icon: "/assets/aoe4/buildings/barracks.png",
     defaultIncluded: true,
-    valdemarNoteVi:
-      "Mẹo Proxy Base trứ danh của Valdemar: chọn các Nhà lính tiền phương bấm Ctrl+6 để ghi đè phím 6. Khi muốn quay lại chọn TẤT CẢ Nhà lính, click đất trống rồi bấm Ctrl+6!",
+    valdemarNoteVi: "Gán Ctrl+6 cho Nhà lính tiền phương; click đất trống + Ctrl+6 để quay lại chọn tất cả Nhà lính.",
     zone: "right-prod",
     priority: 1,
+    aliases: ["proxy", "barracks", "ghi de", "tien phuong"],
   },
   hkgroup_remove_all: {
     command: "hkgroup_remove_all",
@@ -696,7 +722,52 @@ for (let n = 0; n <= 9; n++) {
   }
 }
 
-const NOISE_GROUPS = new Set(["hud_replay", "hud_menu", "hud_dynamic_classic", "camera"]);
+const SYSTEM_NOISE_GROUPS = new Set([
+  "camera",
+  "hud_replay",
+  "hud_menu",
+  "hud_dynamic_classic",
+  "hud_dynamic_modern",
+]);
+
+const SYSTEM_NOISE_COMMANDS = new Set([
+  "quick_save",
+  "quick_load",
+  "pause_sim",
+  "pause_menu",
+  "toggle_time_display",
+  "toggle_diplomacy_panel",
+  "access_secondary_ui_panel",
+  "escape",
+  "cycle_global_queue",
+  "exit_current_inline_menu",
+  "inverse_attack_move",
+]);
+
+const CURATED_CONTROL_GROUP_COMMANDS = new Set([
+  "hkgroup_set1",
+  "hkgroup_set3",
+  "hkgroup_set6",
+  "hkgroup_focus1",
+  "hkgroup_focus3",
+  "hkgroup_add1",
+  "hkgroup_add4",
+  "hkgroup_remove_all",
+]);
+
+/**
+ * Automatically identifies engine/camera/replay/chat/repetitive control-group bindings
+ * that the app manages silently so users are never bombarded with irrelevant system commands.
+ */
+export function isSystemNoiseCommand(command: string, rkpGroup?: string): boolean {
+  if (rkpGroup && SYSTEM_NOISE_GROUPS.has(rkpGroup)) return true;
+  if (SYSTEM_NOISE_COMMANDS.has(command)) return true;
+  if (command.startsWith("global_ability_")) return true;
+  if (command.startsWith("hkgroup_") && !CURATED_CONTROL_GROUP_COMMANDS.has(command)) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Future-proof metadata resolver: if AOE4 adds a brand-new command in a future patch
@@ -714,7 +785,7 @@ export function getCommandMeta(command: string, rkpGroup?: string): HotkeyComman
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
   const category: TacticalCategoryId =
-    rkpGroup && NOISE_GROUPS.has(rkpGroup) ? "utility-excluded" : "utility-excluded";
+    rkpGroup && SYSTEM_NOISE_GROUPS.has(rkpGroup) ? "utility-excluded" : "utility-excluded";
 
   return {
     command,
@@ -723,8 +794,7 @@ export function getCommandMeta(command: string, rkpGroup?: string): HotkeyComman
     nameEn: prettyEn,
     category,
     defaultIncluded: false,
-    valdemarNoteVi:
-      "Lệnh bổ sung từ file .rkp (mặc định tắt để giữ bài tập gọn — bạn có thể bật luyện trong Quản lý Hồ sơ).",
+    valdemarNoteVi: "Phím tùy chọn thêm từ file .rkp.",
     zone: "other",
     priority: 3,
   };
@@ -734,4 +804,61 @@ export function getDefaultExcludedCommands(): string[] {
   return Object.values(COMMANDS_CATALOG)
     .filter((c) => !c.defaultIncluded)
     .map((c) => c.command);
+}
+
+/**
+ * Extra AOE4 slang & bilingual aliases so searching "tc", "rax", "idle", "proxy", "relic", "ram"...
+ * immediately matches the right Vietnamese command.
+ */
+const SLANG_ALIASES: Record<string, string[]> = {
+  select_all_town_centers: ["tc", "town center", "nha chinh", "xin dan", "5"],
+  select_focus_capital: ["tc", "capital", "thu do", "kinh do", "5x2", "unit cycling"],
+  pick_next_idle_worker: ["idle", "vil", "villager", "dan ranh", "dan nhan roi", "`", "~"],
+  pick_all_keep: ["keep", "delhi", "thanh luy", "phao dai", "village fortress", "ctrl+5"],
+  pick_all_market: ["market", "cho", "trade", "buon ban", "0"],
+  return_villagers_to_work: ["return", "shelter", "chuong", "garrison", "pgdn"],
+  pick_next_food_gatherer: ["food", "thuc", "luong thuc", "ctrl+f", "mill"],
+  pick_next_wood_gatherer: ["wood", "go", "chat go", "ctrl+w", "lumber"],
+  pick_next_gold_gatherer: ["gold", "vang", "dao vang", "ctrl+g", "mine"],
+  pick_next_stone_gatherer: ["stone", "da", "khai thac da", "ctrl+s"],
+  pick_all_barracks: ["rax", "barracks", "nha linh", "trai linh", "spear", "maa", "6"],
+  pick_all_archery_range: ["range", "archery", "truong ban", "cung", "xbow", "7"],
+  pick_all_stables: ["stable", "chuong ngua", "ky binh", "knight", "horseman", "8"],
+  pick_all_siege_workshop: ["siege", "xuong cong thanh", "ram", "mango", "treb", "springald", "9"],
+  pick_all_military_buildings: ["rally", "f1", "nha quan", "production", "diem tap ket"],
+  pick_all_economy_buildings: ["eco", "f2", "kinh te", "wheelbarrow", "upgrade"],
+  pick_all_research_buildings: ["tech", "f3", "blacksmith", "lo ren", "university", "dai hoc"],
+  pick_all_special_buildings: ["landmark", "wonder", "f4", "cot moc", "ky quan", "dia danh"],
+  pick_next_monastery: ["monastery", "mosque", "f5", "tu vien", "thanh duong", "relic"],
+  pick_next_keep: ["keep", "f6", "thanh luy", "xoay vong"],
+  pick_all_infantry: ["melee", "infantry", "bo binh", "can chien", "1"],
+  pick_all_archers: ["ranged", "archer", "tam xa", "cung thu", "2"],
+  pick_all_siege: ["siege", "cong thanh", "mangonel", "3"],
+  pick_all_cavalry: ["cav", "cavalry", "ky binh", "knight", "4"],
+  pick_all_naval_military: ["navy", "naval", "ship", "hai quan", "tau", "ctrl+q"],
+  pick_all_military: ["army", "all military", "toan quan", "ctrl+a"],
+  pick_all_idle_military: ["idle army", "idle military", "quan ranh", "quan nhan roi", "ctrl+z"],
+  pick_next_monk: ["monk", "prelate", "scholar", "imam", "thay tu", "tu si", "relic", "caps"],
+  pick_next_scout: ["scout", "trinh sat", "do tham", "m5", "mouse 5"],
+  focus_event_cue: ["alert", "attack", "bao dong", "space", "cach"],
+  cancel_last_production_item: ["cancel", "huy 1", "hang doi", "b"],
+  cancel_all_production_items: ["cancel all", "huy het", "hang doi", "n"],
+  subselect_next: ["tab", "cycle", "chuyen tab", "xoay vong"],
+  subselect_previous: ["ctrl+tab", "lui tab"],
+  minimap_cycle_zoom_level: ["minimap", "ban do", "m"],
+  hkgroup_set6: ["proxy", "override", "ghi de", "ctrl+6", "tien phuong"],
+};
+
+export function getCommandSearchFields(
+  meta: HotkeyCommandMeta,
+  keyLabel?: string | null
+): string[] {
+  return [
+    meta.shortVi,
+    meta.nameVi,
+    meta.nameEn,
+    keyLabel ?? "",
+    ...(meta.aliases ?? []),
+    ...(SLANG_ALIASES[meta.command] ?? []),
+  ];
 }

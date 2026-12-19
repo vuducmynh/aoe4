@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Be_Vietnam_Pro, Cinzel, JetBrains_Mono } from "next/font/google";
+import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
 import { AppProvider } from "@/features/app-shell/AppProvider";
@@ -8,15 +8,8 @@ import "./globals.css";
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700", "800"],
   variable: "--font-be-vietnam",
-  display: "swap",
-});
-
-const cinzel = Cinzel({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-  variable: "--font-cinzel",
   display: "swap",
 });
 
@@ -60,7 +53,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="vi"
       suppressHydrationWarning
-      className={`${beVietnamPro.variable} ${cinzel.variable} ${jetbrainsMono.variable}`}
+      className={`${beVietnamPro.variable} ${jetbrainsMono.variable}`}
     >
       <body className="antialiased selection:bg-amber-500/30 selection:text-amber-200">
         <ThemeProvider

@@ -2,312 +2,337 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { Button, Card, Chip, ProgressBar } from "@heroui/react";
+import { Button, Card, ProgressBar } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
-  Analytics01Icon,
   ArrowRight01Icon,
   BookOpen01Icon,
-  Crown02Icon,
-  Download01Icon,
+  CheckmarkCircle02Icon,
   FlashIcon,
   Grid02Icon,
-  SlidersHorizontalIcon,
-  SparklesIcon,
   Target01Icon,
 } from "@hugeicons/core-free-icons";
-import { COMMANDS_CATALOG } from "@/domains/aoe4";
+import { CIVILIZATIONS, COMMANDS_CATALOG } from "@/domains/aoe4";
 import { VALDEMAR_SETTINGS_GUIDE } from "@/domains/curriculum";
 import { resolveCommandCombos } from "@/domains/rkp";
 import { useApp } from "@/features/app-shell/AppProvider";
-import { InteractiveKeyboard } from "@/features/keyboard";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
 
+const QUICK_CIV_CODES = ["standard", "en", "de", "hr", "fr", "ru", "mo", "by", "ja", "ch"];
+
 export default function DashboardPage() {
-  const { activeProfile, resolvedCombos, excludedSet, masteryMap, preferences, pwa } =
+  const { activeProfile, resolvedCombos, excludedSet, masteryMap, preferences } =
     useApp();
 
-  const stats = useMemo(() => {
+  const summary = useMemo(() => {
     const activeCommands = Object.values(COMMANDS_CATALOG).filter(
-      (c) => !excludedSet.has(c.command) && resolveCommandCombos(activeProfile, c.command).length > 0
+      (c) =>
+        !excludedSet.has(c.command) &&
+        resolveCommandCombos(activeProfile, c.command).length > 0
     );
+
+    const mastered = activeCommands.filter((c) => {
+      const m = masteryMap[c.command];
+      return m && m.correct >= 3 && m.correct / Math.max(1, m.attempts) >= 0.85;
+    });
+
+    const weak = activeCommands.filter((c) => {
+      const m = masteryMap[c.command];
+      return m && m.attempts >= 1 && (m.wrong > 0 || m.avgReactionMs > 1400);
+    });
+
     const records = Object.values(masteryMap);
     const totalAttempts = records.reduce((s, r) => s + r.attempts, 0);
     const totalCorrect = records.reduce((s, r) => s + r.correct, 0);
-    const accuracy = totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : 0;
-    const avgReaction =
+    const accuracy =
+      totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : null;
+    const avgMs =
       records.length > 0
         ? Math.round(
             records.reduce((s, r) => s + r.avgReactionMs, 0) / records.length
           )
-        : 0;
-    const masteredCount = activeCommands.filter((c) => {
-      const m = masteryMap[c.command];
-      return m && m.correct >= 3 && m.correct / Math.max(1, m.attempts) >= 0.85;
-    }).length;
+        : null;
+
+    const combosPracticed = resolvedCombos.filter(
+      (c) => (masteryMap[`combo:${c.id}`]?.correct ?? 0) > 0
+    ).length;
 
     return {
-      activeCommandCount: activeCommands.length,
-      totalAttempts,
+      totalCommands: activeCommands.length,
+      masteredCount: mastered.length,
+      weakCount: weak.length,
+      masteryPct: Math.round(
+        (mastered.length / Math.max(1, activeCommands.length)) * 100
+      ),
       accuracy,
-      avgReaction,
-      masteredCount,
+      avgMs,
+      combosPracticed,
     };
-  }, [activeProfile, excludedSet, masteryMap]);
+  }, [activeProfile, excludedSet, masteryMap, resolvedCombos]);
 
-  const settingsPercent = Math.round(
-    (preferences.checkedSettingsIds.length / VALDEMAR_SETTINGS_GUIDE.length) * 100
-  );
+  const settingsDone = preferences.checkedSettingsIds.length;
+  const settingsTotal = VALDEMAR_SETTINGS_GUIDE.length;
+  const quickCivs = CIVILIZATIONS.filter((c) => QUICK_CIV_CODES.includes(c.code));
 
   return (
     <div className="space-y-6">
-      {/* Hero Tactical Command Banner */}
-      <section className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[var(--surface)] via-[var(--surface)] to-amber-500/[0.09] p-6 shadow-xl sm:p-8">
-        <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-2xl space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <Chip size="sm" color="accent" variant="soft">
-                <Chip.Label className="font-semibold">
-                  Profile: {activeProfile.name} ({activeProfile.fileName})
-                </Chip.Label>
-              </Chip>
-              <Chip size="sm" color="success" variant="soft">
-                <Chip.Label>100% Offline PWA · Tiếng Việt AOE4 chính thức</Chip.Label>
-              </Chip>
+      {/* Compact Header + Live Stats */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Lộ trình làm chủ phím tắt AOE IV
+          </h1>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            Học vị trí tay → Phản xạ phím đơn → Đánh mượt {resolvedCombos.length} combo thực chiến.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <span className="text-[var(--muted)]">Đã thuộc </span>
+            <strong className="font-mono text-amber-500">
+              {summary.masteredCount}/{summary.totalCommands}
+            </strong>
+          </div>
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <span className="text-[var(--muted)]">Chính xác </span>
+            <strong className="font-mono text-emerald-500">
+              {summary.accuracy !== null ? `${summary.accuracy}%` : "—"}
+            </strong>
+          </div>
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+            <span className="text-[var(--muted)]">Phản xạ </span>
+            <strong className="font-mono text-sky-400">
+              {summary.avgMs !== null ? `${summary.avgMs}ms` : "—"}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary 3-Stage Flow */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Stage 0: Learn First */}
+        <Card
+          variant="default"
+          className="flex flex-col justify-between border border-[var(--border)] bg-[var(--surface)]"
+        >
+          <Card.Content className="space-y-4 p-5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-500">
+                <HugeiconsIcon icon={BookOpen01Icon} size={15} strokeWidth={2} />
+                Bước 1 · Học trước
+              </span>
+              <span className="font-mono text-xs text-[var(--muted)]">
+                Cài đặt {settingsDone}/{settingsTotal}
+              </span>
             </div>
 
-            <h1 className="font-display text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-              Làm chủ bộ phím tắt <span className="text-amber-500">Valdemar</span> & Trí nhớ cơ bắp AOE IV
-            </h1>
+            <div className="flex items-center gap-3">
+              <AoeIcon
+                src="/assets/aoe4/buildings/town-center.png"
+                alt="Học phím tắt"
+                size={48}
+              />
+              <div>
+                <h2 className="text-lg font-bold">Bản đồ phím & Cài đặt</h2>
+                <p className="text-xs text-[var(--muted)]">
+                  Chia đôi bàn phím quanh phím 5 · Xem minh họa từng bước.
+                </p>
+              </div>
+            </div>
 
-            <p className="text-sm leading-relaxed text-[var(--muted)] sm:text-base">
-              Lộ trình mở tự do 4 chế độ: <strong>Học tư duy chia đôi bàn phím</strong> →{" "}
-              <strong>Luyện phản xạ phím đơn lẻ</strong> →{" "}
-              <strong>Luyện 14 Combo thực chiến từ video</strong> →{" "}
-              <strong>Luyện lưới Grid xây dựng & xin quân theo từng nền văn minh</strong>.
-            </p>
-
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              <Link href="/learn">
-                <Button variant="primary" size="md" className="font-semibold">
-                  <HugeiconsIcon icon={BookOpen01Icon} size={18} strokeWidth={2} />
-                  Bắt đầu Học phím tắt
+            <div className="flex flex-wrap gap-1.5">
+              <Link href="/learn?tab=atlas">
+                <Button size="sm" variant="primary" className="font-semibold">
+                  Bản đồ phím
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
                 </Button>
               </Link>
+              <Link href="/learn?tab=settings">
+                <Button size="sm" variant="secondary">
+                  Cài đặt game ({settingsDone}/{settingsTotal})
+                </Button>
+              </Link>
+            </div>
+          </Card.Content>
+        </Card>
+
+        {/* Stage 1: Solo Muscle Memory */}
+        <Card
+          variant="default"
+          className="flex flex-col justify-between border border-amber-400/40 bg-[var(--surface)]"
+        >
+          <Card.Content className="space-y-4 p-5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-500">
+                <HugeiconsIcon icon={Target01Icon} size={15} strokeWidth={2} />
+                Bước 2 · Nhớ phím đơn
+              </span>
+              <span className="font-mono text-xs text-emerald-500">
+                {summary.masteryPct}% thuộc
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <AoeIcon
+                src="/assets/aoe4/units/knight.png"
+                alt="Luyện phím đơn"
+                size={48}
+              />
+              <div>
+                <h2 className="text-lg font-bold">Luyện Phím Đơn Lẻ</h2>
+                <p className="text-xs text-[var(--muted)]">
+                  Lượt 20 câu hoặc vô tận · Đo tốc độ phản xạ từng phím.
+                </p>
+              </div>
+            </div>
+
+            <ProgressBar
+              aria-label="Tiến độ thuộc phím đơn"
+              value={summary.masteryPct}
+              size="sm"
+              color="accent"
+            >
+              <ProgressBar.Track>
+                <ProgressBar.Fill />
+              </ProgressBar.Track>
+            </ProgressBar>
+
+            <div className="flex flex-wrap gap-1.5">
               <Link href="/solo">
-                <Button variant="secondary" size="md" className="font-semibold">
-                  <HugeiconsIcon icon={Target01Icon} size={18} strokeWidth={2} />
-                  Luyện Đơn Lẻ ngay
+                <Button size="sm" variant="primary" className="font-semibold">
+                  Luyện ngay
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
                 </Button>
               </Link>
-              <Link href="/combo">
-                <Button variant="outline" size="md" className="font-semibold">
-                  <HugeiconsIcon icon={FlashIcon} size={18} strokeWidth={2} />
-                  Luyện Combo
-                </Button>
-              </Link>
-              {pwa.canInstall && (
-                <Button
-                  variant="tertiary"
-                  size="md"
-                  onPress={() => void pwa.installPwa()}
-                  className="font-semibold"
-                >
-                  <HugeiconsIcon icon={Download01Icon} size={18} strokeWidth={2} />
-                  Cài PWA Offline
-                </Button>
+              {summary.weakCount > 0 && (
+                <Link href="/solo?focus=weak">
+                  <Button size="sm" variant="secondary">
+                    Ôn {summary.weakCount} phím yếu
+                  </Button>
+                </Link>
               )}
             </div>
-          </div>
+          </Card.Content>
+        </Card>
 
-          {/* Live Compact Telemetry Block */}
-          <div className="grid grid-cols-2 gap-3 sm:w-80 lg:w-[340px]">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/70 p-3.5">
-              <div className="text-[11px] text-[var(--muted)]">Phím đang luyện</div>
-              <div className="mt-1 font-mono text-2xl font-bold text-amber-500">
-                {stats.activeCommandCount}
-              </div>
-              <div className="text-[11px] text-[var(--muted)]">
-                Đã thuộc: {stats.masteredCount}/{stats.activeCommandCount}
+        {/* Stage 2: Combat Combos */}
+        <Card
+          variant="default"
+          className="flex flex-col justify-between border border-[var(--border)] bg-[var(--surface)]"
+        >
+          <Card.Content className="space-y-4 p-5">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-500">
+                <HugeiconsIcon icon={FlashIcon} size={15} strokeWidth={2} />
+                Bước 3 · Mục tiêu cuối
+              </span>
+              <span className="font-mono text-xs text-[var(--muted)]">
+                {summary.combosPracticed}/{resolvedCombos.length} đã tập
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <AoeIcon
+                src="/assets/aoe4/buildings/barracks.png"
+                alt="Luyện Combo"
+                size={48}
+              />
+              <div>
+                <h2 className="text-lg font-bold">Luyện Combo Thực Chiến</h2>
+                <p className="text-xs text-[var(--muted)]">
+                  {resolvedCombos.length} chuỗi từ video Valdemar: Xin dân, Proxy, Đảo camera...
+                </p>
               </div>
             </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/70 p-3.5">
-              <div className="text-[11px] text-[var(--muted)]">Độ chính xác</div>
-              <div className="mt-1 font-mono text-2xl font-bold text-emerald-500">
-                {stats.totalAttempts > 0 ? `${stats.accuracy}%` : "—"}
-              </div>
-              <div className="text-[11px] text-[var(--muted)]">
-                {stats.totalAttempts} lượt bấm
-              </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <Link href="/combo">
+                <Button size="sm" variant="primary" className="font-semibold">
+                  Vào luyện Combo
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+                </Button>
+              </Link>
+              <Link href="/combo?mode=mix">
+                <Button size="sm" variant="secondary">
+                  Trộn ngẫu nhiên
+                </Button>
+              </Link>
             </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/70 p-3.5">
-              <div className="text-[11px] text-[var(--muted)]">Phản xạ trung bình</div>
-              <div className="mt-1 font-mono text-2xl font-bold text-sky-400">
-                {stats.avgReaction > 0 ? `${stats.avgReaction}ms` : "—"}
-              </div>
-              <div className="text-[11px] text-[var(--muted)]">Mục tiêu &lt; 900ms</div>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)]/70 p-3.5">
-              <div className="text-[11px] text-[var(--muted)]">Cài đặt Valdemar</div>
-              <div className="mt-1 font-mono text-2xl font-bold text-violet-400">
-                {settingsPercent}%
-              </div>
-              <ProgressBar
-                aria-label="Tiến độ checklist cài đặt game"
-                value={settingsPercent}
-                size="sm"
-                color="accent"
-                className="mt-1"
-              >
-                <ProgressBar.Track>
-                  <ProgressBar.Fill />
-                </ProgressBar.Track>
-              </ProgressBar>
-            </div>
-          </div>
-        </div>
-      </section>
+          </Card.Content>
+        </Card>
+      </div>
 
-      {/* 4 Core Mode Cards */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {[
-          {
-            href: "/learn",
-            badge: "Bước 0 · Nền tảng",
-            title: "Học Phím Tắt & Cài Đặt",
-            desc: "Checklist cài đặt game chuẩn Tiếng Việt AOE4, bản đồ phím tương tác trực quan & giáo trình minh họa từng bước 14 Combo.",
-            icon: BookOpen01Icon,
-            aoeIcon: "/assets/aoe4/buildings/town-center.png",
-            color: "accent" as const,
-            cta: "Mở bài học",
-          },
-          {
-            href: "/solo",
-            badge: "Cấp độ 1 · Đơn lẻ",
-            title: "Luyện Phím Đơn Lẻ",
-            desc: "Rèn phản xạ từng phím tắt thực chiến: chọn quân 1–4, TC phím 5, nhà quân 6–0, Ctrl+F/W/G/S, F1–F6, Caps Lock, Space, B/N, Mouse 5.",
-            icon: Target01Icon,
-            aoeIcon: "/assets/aoe4/units/knight.png",
-            color: "warning" as const,
-            cta: "Bắt đầu luyện đơn",
-          },
-          {
-            href: "/combo",
-            badge: "Cấp độ 2 · Thực chiến",
-            title: "Luyện Combo Valdemar",
-            desc: `Luyện trọn bộ ${resolvedCombos.length} chuỗi combo thực chiến: Xin dân không giật camera, Đảo góc máy, Proxy Base Ctrl+6, Kéo dân xây Tiền đồn, Delhi Thành lũy...`,
-            icon: FlashIcon,
-            aoeIcon: "/assets/aoe4/buildings/barracks.png",
-            color: "success" as const,
-            cta: "Vào đấu trường Combo",
-          },
-          {
-            href: "/grid",
-            badge: "Luyện Aegis · Civ & Đời I–IV",
-            title: "Lưới Grid Xây Nhà & Quân",
-            desc: "Luyện phản xạ thẻ lệnh 3×5 (Q-W-E-R-T / A-S-D-F-G / Z-X-C-V) theo Đời I–IV & 17 nền văn minh (Anh, Delhi, HRE, Rus, Mông Cổ, Đông La Mã, Nhật...).",
-            icon: Grid02Icon,
-            aoeIcon: "/assets/aoe4/buildings/keep.png",
-            color: "default" as const,
-            cta: "Luyện lưới Grid",
-          },
-        ].map((card) => (
-          <Link key={card.href} href={card.href} className="group block h-full">
-            <Card
-              variant="default"
-              className="flex h-full flex-col justify-between border border-[var(--border)] bg-[var(--surface)] transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-amber-400/60 group-hover:shadow-lg"
-            >
-              <Card.Header className="flex flex-row items-start justify-between gap-3 pb-2">
-                <AoeIcon src={card.aoeIcon} alt={card.title} size={46} />
-                <Chip size="sm" variant="soft" color={card.color}>
-                  <Chip.Label>{card.badge}</Chip.Label>
-                </Chip>
-              </Card.Header>
-              <Card.Content className="flex-1 space-y-1.5">
-                <Card.Title className="text-base font-bold group-hover:text-amber-500 transition-colors">
-                  {card.title}
-                </Card.Title>
-                <Card.Description className="text-xs leading-relaxed text-[var(--muted)]">
-                  {card.desc}
-                </Card.Description>
-              </Card.Content>
-              <Card.Footer className="pt-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-500">
-                  <HugeiconsIcon icon={card.icon} size={15} strokeWidth={2} />
-                  {card.cta}
-                  <HugeiconsIcon
-                    icon={ArrowRight01Icon}
-                    size={14}
-                    className="transition-transform group-hover:translate-x-0.5"
-                  />
-                </span>
-              </Card.Footer>
-            </Card>
-          </Link>
-        ))}
-      </section>
-
-      {/* Interactive Overview Keyboard Preview */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="flex items-center gap-2 font-display text-lg font-bold">
-              <HugeiconsIcon icon={Crown02Icon} size={20} className="text-amber-500" />
-              Sơ đồ chia đôi bàn phím Valdemar (Live từ {activeProfile.fileName})
-            </h2>
-            <p className="text-xs text-[var(--muted)]">
-              Trái phím 5 là nhóm quân (1–4) & gọi quân cột trái (Ctrl+Q/A/Z) · Phím 5 khóa cứng cho Nhà chính · Phải phím 5 là nhà sản xuất (6–0) có ghi đè Proxy Base.
-            </p>
-          </div>
-          <Link href="/profiles">
-            <Button size="sm" variant="secondary">
-              <HugeiconsIcon icon={SlidersHorizontalIcon} size={15} strokeWidth={2} />
-              Đổi file .rkp / Loại trừ phím
-            </Button>
-          </Link>
-        </div>
-
-        <InteractiveKeyboard showZoneColors showValdemarHints compact />
-      </section>
-
-      {/* Highlight Signature Valdemar Combos */}
-      <section className="space-y-3">
+      {/* Quick Launch Signature Combos */}
+      <section className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-display text-lg font-bold">
-            <HugeiconsIcon icon={SparklesIcon} size={19} className="text-amber-500" />
-            Combo thực chiến nổi bật trong video Valdemar
+          <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--muted)]">
+            Combo trọng tâm nên tập mỗi ngày
           </h2>
           <Link href="/combo" className="text-xs font-semibold text-amber-500 hover:underline">
-            Xem tất cả {resolvedCombos.length} combo →
+            Tất cả {resolvedCombos.length} combo →
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {resolvedCombos.slice(0, 6).map((combo) => (
-            <Link
-              key={combo.id}
-              href={`/combo?id=${combo.id}`}
-              className="group flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-all hover:border-amber-400/50 hover:shadow-md"
-            >
-              <div className="flex items-start gap-3">
-                <AoeIcon src={combo.heroIcon} alt={combo.titleVi} size={40} />
-                <div>
-                  <div className="font-semibold text-sm group-hover:text-amber-500 transition-colors">
-                    {combo.titleVi}
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {resolvedCombos.slice(0, 6).map((combo) => {
+            const bestMs = masteryMap[`combo:${combo.id}`]?.bestMs;
+            return (
+              <Link
+                key={combo.id}
+                href={`/combo?id=${combo.id}`}
+                className="group flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 transition-all hover:border-amber-400/50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <AoeIcon src={combo.heroIcon} alt={combo.titleVi} size={34} rounded="md" />
+                    <span className="truncate text-sm font-bold group-hover:text-amber-500 transition-colors">
+                      {combo.titleVi}
+                    </span>
                   </div>
-                  <div className="mt-0.5 line-clamp-2 text-xs text-[var(--muted)]">
-                    {combo.subtitleVi}
-                  </div>
+                  {bestMs && (
+                    <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-semibold text-emerald-500">
+                      <HugeiconsIcon icon={CheckmarkCircle02Icon} size={13} />
+                      {(bestMs / 1000).toFixed(2)}s
+                    </span>
+                  )}
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {combo.steps.map((step, i) => (
-                  <span key={step.id} className="inline-flex items-center gap-1">
-                    {i > 0 && <span className="text-[10px] text-[var(--muted)]">→</span>}
-                    <KeycapBadge combo={step.primary} size="sm" />
-                  </span>
-                ))}
-              </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {combo.steps.map((s, idx) => (
+                    <span key={s.id} className="inline-flex items-center gap-1">
+                      {idx > 0 && <span className="text-[10px] text-[var(--muted)]">→</span>}
+                      <KeycapBadge combo={s.primary} size="sm" />
+                    </span>
+                  ))}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Quick Grid Launch by Civilization */}
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HugeiconsIcon icon={Grid02Icon} size={17} className="text-amber-500" />
+            <h2 className="text-sm font-bold">Luyện lưới xây nhà & xin quân theo nền văn minh</h2>
+          </div>
+          <Link href="/grid" className="text-xs font-semibold text-amber-500 hover:underline">
+            Mở toàn bộ {CIVILIZATIONS.length} nền văn minh →
+          </Link>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {quickCivs.map((civ) => (
+            <Link
+              key={civ.code}
+              href={`/grid?civ=${civ.code}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]/65 px-2.5 py-1.5 text-xs font-semibold transition-all hover:border-amber-400/60 hover:bg-amber-500/10"
+            >
+              <AoeIcon src={civ.flag} alt={civ.nameVi} size={18} rounded="sm" />
+              <span>{civ.nameVi}</span>
             </Link>
           ))}
         </div>

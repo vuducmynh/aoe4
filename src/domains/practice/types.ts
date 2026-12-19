@@ -25,6 +25,7 @@ export interface CommandMastery {
   wrong: number;
   streak: number;
   avgReactionMs: number;
+  bestMs?: number;
   lastPracticedAt: string;
 }
 

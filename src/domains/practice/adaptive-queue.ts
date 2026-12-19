@@ -45,7 +45,7 @@ export function updateMasteryStats(
   correct: boolean,
   reactionMs: number
 ): CommandMastery {
-  const clampedMs = Math.max(80, Math.min(15000, Math.round(reactionMs)));
+  const clampedMs = Math.max(80, Math.min(20000, Math.round(reactionMs)));
   if (!prev) {
     return {
       id,
@@ -54,6 +54,7 @@ export function updateMasteryStats(
       wrong: correct ? 0 : 1,
       streak: correct ? 1 : 0,
       avgReactionMs: clampedMs,
+      bestMs: correct ? clampedMs : undefined,
       lastPracticedAt: new Date().toISOString(),
     };
   }
@@ -61,6 +62,11 @@ export function updateMasteryStats(
   const avgReactionMs = Math.round(
     (prev.avgReactionMs * prev.attempts + clampedMs) / attempts
   );
+  const bestMs = correct
+    ? prev.bestMs
+      ? Math.min(prev.bestMs, clampedMs)
+      : clampedMs
+    : prev.bestMs;
   return {
     id,
     attempts,
@@ -68,6 +74,7 @@ export function updateMasteryStats(
     wrong: prev.wrong + (correct ? 0 : 1),
     streak: correct ? prev.streak + 1 : 0,
     avgReactionMs,
+    bestMs,
     lastPracticedAt: new Date().toISOString(),
   };
 }
