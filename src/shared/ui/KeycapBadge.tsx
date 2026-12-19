@@ -32,6 +32,24 @@ const TONE_CLASSES: Record<NonNullable<KeycapBadgeProps["tone"]>, string> = {
 
 const UNBOUND_CLASS = "border-dashed border-zinc-500/40 bg-zinc-500/10 text-muted";
 
+const DOUBLE_TAP_PILL_CLASSES: Record<
+  NonNullable<KeycapBadgeProps["size"]>,
+  { badge: string; trailingSpace: string }
+> = {
+  sm: {
+    badge: "-top-1.5 -right-2 px-1 py-[1px] text-[8px]",
+    trailingSpace: "mr-1.5",
+  },
+  md: {
+    badge: "-top-2 -right-2.5 px-1 py-0.5 text-[9px]",
+    trailingSpace: "mr-2",
+  },
+  lg: {
+    badge: "-top-2 -right-2.5 px-1.5 py-0.5 text-[10px]",
+    trailingSpace: "mr-2",
+  },
+};
+
 export const KeycapBadge = memo(function KeycapBadge({
   combo,
   tokens,
@@ -39,31 +57,55 @@ export const KeycapBadge = memo(function KeycapBadge({
   tone = "default",
   className,
 }: KeycapBadgeProps) {
-  const displayTokens = tokens ?? combo?.tokens ?? ["Chưa gán"];
+  const rawTokens = tokens ?? combo?.tokens ?? ["Chưa gán"];
   const isUnbound = !tokens && !combo;
+  const hasDoubleTap = !isUnbound && rawTokens.includes("×2");
+  const displayTokens = hasDoubleTap
+    ? rawTokens.filter((tok) => tok !== "×2")
+    : rawTokens;
   const sizeClass = SIZE_CLASSES[size];
   const toneClass = isUnbound ? UNBOUND_CLASS : TONE_CLASSES[tone];
+  const doubleTapStyle = DOUBLE_TAP_PILL_CLASSES[size];
 
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-1", className)}>
-      {displayTokens.map((tok, idx) => (
-        <span key={`${tok}-${idx}`} className="inline-flex items-center gap-1">
-          {idx > 0 && tok !== "×2" && (
-            <span className="text-[10px] font-semibold text-muted">+</span>
-          )}
-          <kbd
-            className={cn(
-              "inline-flex items-center justify-center rounded-md border font-mono font-semibold leading-none tracking-tight select-none",
-              sizeClass,
-              tok === "×2"
-                ? "border-sky-400/60 bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                : toneClass
+    <span
+      className={cn(
+        "inline-flex flex-wrap items-center gap-1",
+        hasDoubleTap && doubleTapStyle.trailingSpace,
+        className
+      )}
+    >
+      {displayTokens.map((tok, idx) => {
+        const attachDoubleTap = hasDoubleTap && idx === displayTokens.length - 1;
+        return (
+          <span key={`${tok}-${idx}`} className="inline-flex items-center gap-1">
+            {idx > 0 && (
+              <span className="text-[10px] font-semibold text-muted">+</span>
             )}
-          >
-            {tok}
-          </kbd>
-        </span>
-      ))}
+            <kbd
+              className={cn(
+                "relative inline-flex items-center justify-center rounded-md border font-mono font-semibold leading-none tracking-tight select-none",
+                sizeClass,
+                toneClass
+              )}
+            >
+              {tok}
+              {attachDoubleTap && (
+                <span
+                  aria-label="bấm đúp 2 lần"
+                  title="Bấm đúp 2 lần"
+                  className={cn(
+                    "pointer-events-none absolute z-10 rounded-full bg-sky-500 font-mono font-extrabold leading-none text-white shadow-sm ring-2 ring-surface",
+                    doubleTapStyle.badge
+                  )}
+                >
+                  ×2
+                </span>
+              )}
+            </kbd>
+          </span>
+        );
+      })}
     </span>
   );
 });

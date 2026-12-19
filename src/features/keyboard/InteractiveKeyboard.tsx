@@ -921,8 +921,16 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   mouseButton={4}
                   label="M5"
                   subHint="Do thám"
-                  tooltip="Mouse 5 (Nút hông trên — Chọn Lính do thám)"
-                  idleClass="border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
+                  tooltip={
+                    showValdemarHints
+                      ? "Mouse 5 (Nút hông trên — Chọn Lính do thám)"
+                      : "Mouse 5 (Nút hông trên)"
+                  }
+                  idleClass={
+                    showZoneColors
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
+                      : "border-border bg-surface text-muted"
+                  }
                   layout="sculpted-side"
                   isCorrect={Boolean(correctCodes?.has("MouseX2"))}
                   isWrong={Boolean(wrongCodes?.has("MouseX2"))}
@@ -939,7 +947,11 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   mouseButton={3}
                   label="M4"
                   subHint="Định tâm"
-                  tooltip="Mouse 4 (Nút hông dưới — Định tâm đơn vị)"
+                  tooltip={
+                    showValdemarHints
+                      ? "Mouse 4 (Nút hông dưới — Định tâm đơn vị)"
+                      : "Mouse 4 (Nút hông dưới)"
+                  }
                   idleClass="border-border bg-surface text-muted"
                   layout="sculpted-side"
                   isCorrect={Boolean(correctCodes?.has("MouseX1"))}
@@ -1063,8 +1075,12 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               <MouseKeyButton
                 code="MouseX2"
                 mouseButton={4}
-                label="M5 (Do thám)"
-                idleClass="border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                label={showValdemarHints ? "M5 (Do thám)" : "M5"}
+                idleClass={
+                  showZoneColors
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "border-border bg-surface text-muted"
+                }
                 layout="compact-strip"
                 isCorrect={Boolean(correctCodes?.has("MouseX2"))}
                 isWrong={Boolean(wrongCodes?.has("MouseX2"))}
@@ -1284,8 +1300,12 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
           <MouseKeyButton
             code="MouseX2"
             mouseButton={4}
-            label="M5 Do thám"
-            idleClass="border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+            label={showValdemarHints ? "M5 Do thám" : "M5"}
+            idleClass={
+              showZoneColors
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                : "border-border bg-surface text-muted"
+            }
             layout="compact-strip"
             isCorrect={Boolean(correctCodes?.has("MouseX2"))}
             isWrong={Boolean(wrongCodes?.has("MouseX2"))}

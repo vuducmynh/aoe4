@@ -51,14 +51,7 @@ const SPOTLIGHT_FAST_PACE_MS = 65;
 const SPOTLIGHT_FAST_THRESHOLD = 3;
 const INSPECTOR_EMPTY_COMBOS: NormalizedKeyCombo[] = [];
 
-const IDLE_EXAMPLE_CHIPS = [
-  { label: "5", hint: "Chọn tất cả Nhà Chính" },
-  { label: "Ctrl + F", hint: "Chọn dân làm thực" },
-  { label: "5 ×2", hint: "Nhảy về Nhà Chính" },
-  { label: "5 → Q", hint: "Combo Xin dân" },
-  { label: "1 → Y → Q", hint: "Combo Dựng Trục phá" },
-  { label: "M5", hint: "Chọn Trinh sát" },
-];
+type InspectorKeyboardMode = "guided" | "plain";
 
 function formatDeltaMs(deltaMs: number | null): string | null {
   if (deltaMs === null || deltaMs < 0) return null;
@@ -101,6 +94,8 @@ export function LiveInspectorView() {
   const [liveEntry, setLiveEntry] = useState<LiveInputEventEntry | null>(null);
   const [pinnedSeq, setPinnedSeq] = useState<number | null>(null);
   const [queuedCount, setQueuedCount] = useState<number>(0);
+  const [keyboardMode, setKeyboardMode] =
+    useState<InspectorKeyboardMode>("guided");
 
   const seqCounterRef = useRef<number>(1);
   const doubleTapRef = useRef<LiveDoubleTapTracker | null>(null);
@@ -372,34 +367,74 @@ export function LiveInspectorView() {
         }
         rightSlot={
           <div className="flex items-center gap-1.5">
-            <span className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/70 px-2.5 font-mono text-xs font-semibold text-muted">
-              <strong className="text-foreground">{history.length}</strong> lệnh
-            </span>
-
-            {history.length > 0 && (
-              <AppTooltip content="Xóa toàn bộ lịch sử phím vừa kiểm tra">
+            {/* 2 Keyboard Display Modes: Guided (zone colors + labels) vs Plain (blank like Blind Drill) */}
+            <div
+              role="group"
+              aria-label="Chế độ hiển thị bàn phím"
+              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-background/80 p-0.5 text-xs font-semibold"
+            >
+              <AppTooltip content="Hiện màu vùng phím & nhãn gợi ý Valdemar">
                 <button
                   type="button"
-                  onClick={handleClearHistory}
-                  className="touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/75 px-2.5 text-xs font-semibold text-muted transition-colors hover:border-rose-400/50 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:hover:text-rose-400"
+                  aria-pressed={keyboardMode === "guided"}
+                  onClick={() => setKeyboardMode("guided")}
+                  className={cn(
+                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    keyboardMode === "guided"
+                      ? "bg-amber-500 text-slate-950 font-bold shadow-xs"
+                      : "text-muted hover:text-foreground"
+                  )}
                 >
-                  <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} />
-                  <span className="hidden sm:inline">Xóa lịch sử</span>
+                  Có gợi ý
                 </button>
               </AppTooltip>
+              <AppTooltip content="Bàn phím trơn không màu, không chữ gợi ý (giống luyện ẩn đáp án)">
+                <button
+                  type="button"
+                  aria-pressed={keyboardMode === "plain"}
+                  onClick={() => setKeyboardMode("plain")}
+                  className={cn(
+                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    keyboardMode === "plain"
+                      ? "bg-amber-500 text-slate-950 font-bold shadow-xs"
+                      : "text-muted hover:text-foreground"
+                  )}
+                >
+                  Phím trơn
+                </button>
+              </AppTooltip>
+            </div>
+
+            {history.length > 0 && (
+              <>
+                <span className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/70 px-2.5 font-mono text-xs font-semibold text-muted">
+                  <strong className="text-foreground">{history.length}</strong> lệnh
+                </span>
+
+                <AppTooltip content="Xóa lịch sử lệnh">
+                  <button
+                    type="button"
+                    onClick={handleClearHistory}
+                    className="touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/75 px-2.5 text-xs font-semibold text-muted transition-colors hover:border-rose-400/50 hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:hover:text-rose-400"
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={2} />
+                    <span className="hidden sm:inline">Xóa</span>
+                  </button>
+                </AppTooltip>
+              </>
             )}
           </div>
         }
       />
 
-      {/* Desktop: [Spotlight 8 cols | History 4 cols (matched height)] over [Full-Width Keyboard 12 cols]
-          Mobile/Tablet: Spotlight -> Keyboard -> History */}
+      {/* Desktop: Spotlight full-width when idle; [Spotlight 8 | History 4] once first key is pressed; Keyboard always full-width */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         {/* Live Spotlight Card */}
         <section
           aria-label="Màn hình hiển thị phím đang bấm"
           className={cn(
-            "relative order-1 min-w-0 overflow-hidden rounded-2xl border bg-surface/90 p-4 transition-colors sm:p-5 lg:order-1 lg:col-span-8",
+            "relative order-1 min-w-0 overflow-hidden rounded-2xl border bg-surface/90 p-4 transition-colors sm:p-5 lg:order-1",
+            history.length > 0 ? "lg:col-span-8" : "lg:col-span-12",
             hasCompletedCombo
               ? "border-emerald-400/60"
               : isPinned
@@ -407,56 +442,36 @@ export function LiveInspectorView() {
                 : "border-border/80"
           )}
         >
-            {/* Atmospheric radial halo */}
-            <div
-              aria-hidden
-              className={cn(
-                "pointer-events-none absolute top-1/2 left-1/2 -z-0 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-200",
-                spotlightGlowClass
-              )}
-            />
+          {/* Atmospheric radial halo */}
+          <div
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute top-1/2 left-1/2 -z-0 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-200",
+              spotlightGlowClass
+            )}
+          />
 
-            {!displayedEntry ? (
-              /* Idle Inviting State */
-              <div className="relative z-10 flex min-h-[224px] flex-col items-center justify-center gap-3 py-2 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/10 text-amber-500 shadow-sm">
-                  <HugeiconsIcon icon={KeyboardIcon} size={24} strokeWidth={1.9} />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <h1 className="text-lg font-extrabold tracking-tight sm:text-xl">
-                      Kiểm tra phím trực tiếp
-                    </h1>
-                    <span className="rounded-md border border-border bg-background/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-muted">
-                      {activeProfile.name}
-                    </span>
-                  </div>
-                  <p className="mx-auto max-w-lg text-xs leading-relaxed text-muted sm:text-sm">
-                    Bấm bất kỳ phím, tổ hợp (<code className="font-mono font-semibold text-foreground">Ctrl+F</code>), nút hông chuột (<code className="font-mono font-semibold text-foreground">M4/M5</code>) hoặc chuỗi combo để xem ngay chức năng trong hồ sơ <code className="font-mono text-amber-600 dark:text-amber-400">.rkp</code>.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                  {IDLE_EXAMPLE_CHIPS.map((ex) => (
-                    <span
-                      key={ex.label}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-background/70 px-2 py-1 text-[11px]"
-                    >
-                      <kbd className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                        {ex.label}
-                      </kbd>
-                      <span className="text-muted">{ex.hint}</span>
-                    </span>
-                  ))}
-                </div>
+          {!displayedEntry ? (
+            /* Minimal Idle State — zero descriptive clutter */
+            <div className="relative z-10 flex min-h-[168px] flex-col items-center justify-center gap-2.5 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/10 text-amber-500">
+                <HugeiconsIcon icon={KeyboardIcon} size={22} strokeWidth={1.9} />
               </div>
-            ) : (
-              /* Active Spotlight State */
-              <div
-                key={spotlightKey}
-                className="motion-safe:animate-spotlight-in relative z-10 flex min-h-[224px] flex-col justify-between gap-3"
-              >
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-extrabold tracking-tight sm:text-lg">
+                  Bấm phím bất kỳ
+                </h1>
+                <span className="rounded-md border border-border bg-background/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-muted">
+                  {activeProfile.name}
+                </span>
+              </div>
+            </div>
+          ) : (
+            /* Active Spotlight State */
+            <div
+              key={spotlightKey}
+              className="motion-safe:animate-spotlight-in relative z-10 flex min-h-[196px] flex-col gap-3"
+            >
                 {/* Top Meta Strip: #seq, delta, pinned badge, queue count, status pill */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -494,7 +509,7 @@ export function LiveInspectorView() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     {displayedEntry.isDoubleTap && (
                       <span className="rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-700 dark:text-sky-300">
-                        Nhấp đúp ×2
+                        Nhấp đúp
                       </span>
                     )}
 
@@ -520,7 +535,7 @@ export function LiveInspectorView() {
                 </div>
 
                 {/* Main Command Spotlight Row */}
-                <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
+                <div className="my-auto flex flex-col items-start gap-3 py-1 sm:flex-row sm:items-center sm:gap-4">
                   <div className="flex shrink-0 items-center gap-3">
                     {displayedEntry.primaryMatch?.icon && (
                       <AoeIcon
@@ -570,14 +585,11 @@ export function LiveInspectorView() {
                         )}
                       </>
                     ) : (
-                      <p className="text-xs leading-relaxed text-muted">
-                        Không có lệnh nào gắn với tổ hợp này trong hồ sơ{" "}
+                      <p className="text-xs text-muted">
+                        Chưa gán trong{" "}
                         <span className="font-mono font-semibold text-foreground">
                           {activeProfile.name}
                         </span>
-                        . Thử giữ thêm <code className="font-mono">Ctrl</code> /{" "}
-                        <code className="font-mono">Shift</code> hoặc đổi file{" "}
-                        <code className="font-mono">.rkp</code>.
                       </p>
                     )}
                   </div>
@@ -746,60 +758,49 @@ export function LiveInspectorView() {
             correctCodes={keyboardCorrectCodes}
             dimTargetHint={isUnboundDisplayed}
             latchedModifiers={stickyModifiers}
-            showZoneColors
-            showValdemarHints
+            showZoneColors={keyboardMode === "guided"}
+            showValdemarHints={keyboardMode === "guided"}
             compact
             onKeyClick={handleVirtualKeyClick}
           />
         </div>
 
-        {/* Numbered Command History Log — matched height beside Spotlight on Desktop, below Keyboard on Mobile */}
-        <div className="order-3 min-w-0 lg:relative lg:order-2 lg:col-span-4">
-          <aside
-            aria-label="Lịch sử lệnh đã bấm"
-            className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/90 lg:absolute lg:inset-0"
-          >
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/75 px-3.5 py-2.5">
-              <div className="flex items-center gap-2">
-                <HugeiconsIcon
-                  icon={Activity01Icon}
-                  size={15}
-                  strokeWidth={2.1}
-                  className="text-amber-500"
-                />
-                <h2 className="text-xs font-extrabold tracking-tight sm:text-sm">
-                  Lịch sử lệnh
-                </h2>
-                <span className="rounded-md bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted">
-                  {history.length}/{MAX_HISTORY_ENTRIES}
-                </span>
+        {/* Numbered Command History Log — only visible once user starts pressing keys */}
+        {history.length > 0 && (
+          <div className="order-3 min-w-0 lg:relative lg:order-2 lg:col-span-4">
+            <aside
+              aria-label="Lịch sử lệnh đã bấm"
+              className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/90 lg:absolute lg:inset-0"
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/75 px-3.5 py-2.5">
+                <div className="flex items-center gap-2">
+                  <HugeiconsIcon
+                    icon={Activity01Icon}
+                    size={15}
+                    strokeWidth={2.1}
+                    className="text-amber-500"
+                  />
+                  <h2 className="text-xs font-extrabold tracking-tight sm:text-sm">
+                    Lịch sử lệnh
+                  </h2>
+                  <span className="rounded-md bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted">
+                    {history.length}/{MAX_HISTORY_ENTRIES}
+                  </span>
+                </div>
+
+                {isPinned && (
+                  <button
+                    type="button"
+                    onClick={() => setPinnedSeq(null)}
+                    className="touch-key inline-flex items-center gap-1 rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-sky-300"
+                  >
+                    <HugeiconsIcon icon={PinOffIcon} size={11} strokeWidth={2.2} />
+                    <span>Bỏ ghim</span>
+                  </button>
+                )}
               </div>
 
-              {isPinned && (
-                <button
-                  type="button"
-                  onClick={() => setPinnedSeq(null)}
-                  className="touch-key inline-flex items-center gap-1 rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-sky-300"
-                >
-                  <HugeiconsIcon icon={PinOffIcon} size={11} strokeWidth={2.2} />
-                  <span>Bỏ ghim</span>
-                </button>
-              )}
-            </div>
-
-            <div className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-2 lg:max-h-none">
-              {history.length === 0 ? (
-                <div className="flex h-full min-h-[160px] flex-col items-center justify-center gap-2 px-4 text-center text-xs text-muted">
-                  <p className="max-w-[240px] leading-relaxed">
-                    Mỗi phím hoặc combo bạn bấm sẽ xuất hiện theo số thứ tự{" "}
-                    <code className="font-mono font-semibold text-foreground">#1, #2, #3</code>{" "}
-                    tại đây.
-                  </p>
-                  <p className="text-[11px] opacity-80">
-                    Nhấn vào bất kỳ dòng nào để ghim và xem lại trên bàn phím.
-                  </p>
-                </div>
-              ) : (
+              <div className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-2 lg:max-h-none">
                 <div className="space-y-1">
                   {history.map((item) => {
                     const rowPinned = pinnedSeq === item.seq;
@@ -868,10 +869,10 @@ export function LiveInspectorView() {
                     );
                   })}
                 </div>
-              )}
-            </div>
-          </aside>
-        </div>
+              </div>
+            </aside>
+          </div>
+        )}
       </div>
     </div>
   );
