@@ -16,6 +16,8 @@ export interface UserPreferences {
   selectedCiv: string;
   checkedSettingsIds: string[];
   excludedCommands: string[] | null; // null = use catalog defaults
+  fullscreenTipDismissed: boolean;
+  autoFullscreenOnPractice: boolean;
   updatedAt: string;
 }
 
@@ -45,8 +47,47 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   selectedCiv: "standard",
   checkedSettingsIds: [],
   excludedCommands: null,
+  fullscreenTipDismissed: false,
+  autoFullscreenOnPractice: false,
   updatedAt: new Date(0).toISOString(),
 };
+
+export function mergePreferencesWithDefaults(
+  saved?: Partial<UserPreferences> | null
+): UserPreferences {
+  if (!saved) return DEFAULT_PREFERENCES;
+  return {
+    ...DEFAULT_PREFERENCES,
+    ...saved,
+    id: "prefs",
+    hintLevel: saved.hintLevel ?? DEFAULT_PREFERENCES.hintLevel,
+    adaptiveEnabled:
+      typeof saved.adaptiveEnabled === "boolean"
+        ? saved.adaptiveEnabled
+        : DEFAULT_PREFERENCES.adaptiveEnabled,
+    soundEnabled:
+      typeof saved.soundEnabled === "boolean"
+        ? saved.soundEnabled
+        : DEFAULT_PREFERENCES.soundEnabled,
+    selectedCiv: saved.selectedCiv ?? DEFAULT_PREFERENCES.selectedCiv,
+    checkedSettingsIds: Array.isArray(saved.checkedSettingsIds)
+      ? saved.checkedSettingsIds
+      : DEFAULT_PREFERENCES.checkedSettingsIds,
+    excludedCommands:
+      saved.excludedCommands === undefined
+        ? DEFAULT_PREFERENCES.excludedCommands
+        : saved.excludedCommands,
+    fullscreenTipDismissed:
+      typeof saved.fullscreenTipDismissed === "boolean"
+        ? saved.fullscreenTipDismissed
+        : DEFAULT_PREFERENCES.fullscreenTipDismissed,
+    autoFullscreenOnPractice:
+      typeof saved.autoFullscreenOnPractice === "boolean"
+        ? saved.autoFullscreenOnPractice
+        : DEFAULT_PREFERENCES.autoFullscreenOnPractice,
+    updatedAt: saved.updatedAt ?? DEFAULT_PREFERENCES.updatedAt,
+  };
+}
 
 let dbPromise: Promise<IDBPDatabase<Aoe4TrainerDB>> | null = null;
 let lastKnownPrefs: UserPreferences = DEFAULT_PREFERENCES;
@@ -133,9 +174,7 @@ export async function loadPreferences(): Promise<UserPreferences> {
   try {
     const db = await getDb();
     const saved = await db.get("preferences", "prefs");
-    const resolved = saved
-      ? { ...DEFAULT_PREFERENCES, ...saved }
-      : DEFAULT_PREFERENCES;
+    const resolved = mergePreferencesWithDefaults(saved);
     lastKnownPrefs = resolved;
     return resolved;
   } catch {
@@ -157,13 +196,14 @@ export function savePreferences(
 ): Promise<UserPreferences> {
   const run = async (): Promise<UserPreferences> => {
     const fallbackCompute = (base: UserPreferences): UserPreferences => {
-      const patch = typeof prefs === "function" ? prefs(base) : prefs;
-      return {
-        ...base,
+      const normalizedBase = mergePreferencesWithDefaults(base);
+      const patch = typeof prefs === "function" ? prefs(normalizedBase) : prefs;
+      return mergePreferencesWithDefaults({
+        ...normalizedBase,
         ...patch,
         id: "prefs",
         updatedAt: new Date().toISOString(),
-      };
+      });
     };
 
     if (!isIdbAvailable()) {
@@ -175,16 +215,14 @@ export function savePreferences(
       const db = await getDb();
       const tx = db.transaction("preferences", "readwrite");
       const saved = await tx.store.get("prefs");
-      const current: UserPreferences = saved
-        ? { ...DEFAULT_PREFERENCES, ...saved }
-        : DEFAULT_PREFERENCES;
+      const current = mergePreferencesWithDefaults(saved);
       const patch = typeof prefs === "function" ? prefs(current) : prefs;
-      const next: UserPreferences = {
+      const next = mergePreferencesWithDefaults({
         ...current,
         ...patch,
         id: "prefs",
         updatedAt: new Date().toISOString(),
-      };
+      });
       await tx.store.put(next);
       await tx.done;
       lastKnownPrefs = next;

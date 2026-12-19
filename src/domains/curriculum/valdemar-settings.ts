@@ -36,7 +36,7 @@ export const VALDEMAR_SETTINGS_GUIDE: ValdemarSettingItem[] = [
     recommendedValueVi: "Tắt (Off)",
     recommendedValueEn: "Off",
     whyVi:
-      "Tắt để bạn có thể bấm chuột trái ra đất trống bỏ chọn ngay — điều kiện bắt buộc để làm mẹo gỡ ghi đè nhóm điều khiển (click đất trống + Ctrl+6 cho Proxy Base)!",
+      "Tắt để bấm chuột trái ra đất trống là bỏ chọn ngay — cần thiết cho mẹo gỡ ghi đè nhóm điều khiển (click đất trống + Ctrl+6 cho Proxy Base).",
     critical: true,
   },
   {
@@ -74,7 +74,7 @@ export const VALDEMAR_SETTINGS_GUIDE: ValdemarSettingItem[] = [
     recommendedValueVi: "Tắt (Off)",
     recommendedValueEn: "Off",
     whyVi:
-      "Tránh tốc độ cuộn màn hình bị nhanh/chậm thất thường mỗi khi lia chuột, giúp trí nhớ cơ bắp tay chuột ổn định 100%.",
+      "Tránh tốc độ cuộn màn hình bị biến thiên nhanh/chậm khác nhau mỗi khi lia chuột, giữ cảm giác di chuyển camera đồng đều.",
     critical: true,
   },
   {
@@ -86,7 +86,7 @@ export const VALDEMAR_SETTINGS_GUIDE: ValdemarSettingItem[] = [
     recommendedValueVi: "80% (tùy màn hình & DPI chuột)",
     recommendedValueEn: "80%",
     whyVi:
-      "Đủ nhanh để chỉnh nhẹ góc nhìn sau khi đã Đảo góc máy bằng phím đúp (Unit Cycling) mà không bị quá tay.",
+      "Valdemar để 80% (tùy màn hình và thói quen mỗi người) — đủ mượt để chỉnh nhẹ khung hình sau khi đã Đảo góc máy bằng phím đúp (Unit Cycling).",
     critical: false,
   },
   {
@@ -98,7 +98,7 @@ export const VALDEMAR_SETTINGS_GUIDE: ValdemarSettingItem[] = [
     recommendedValueVi: "Toàn cảnh",
     recommendedValueEn: "Panoramic",
     whyVi:
-      "Cho góc nhìn rộng hơn để quan sát toàn cục giao tranh và phát hiện kỵ binh bọc hậu sớm hơn (màn hình rất lớn có thể dùng Cổ điển).",
+      "Toàn cảnh (Panoramic) cho góc nhìn rộng hơn để bao quát trận đấu; nếu dùng màn hình lớn bạn có thể chọn Cổ điển (Classic) tùy thích.",
     critical: false,
   },
 
@@ -176,5 +176,17 @@ export const VALDEMAR_SETTINGS_GUIDE: ValdemarSettingItem[] = [
     whyVi:
       "Liếc góc trên bên trái là biết ngay Nhà chính có đang bị đứt quãng xin dân không, các nhà quân và nâng cấp có đang chạy đều không!",
     critical: true,
+  },
+  {
+    id: "ui-minimap-size",
+    section: "ui",
+    sectionTitleVi: "Giao diện (UI)",
+    settingNameVi: "Kích thước bản đồ thu nhỏ",
+    settingNameEn: "Minimap Size",
+    recommendedValueVi: "Mặc định",
+    recommendedValueEn: "Default",
+    whyVi:
+      "Valdemar giữ kích thước bản đồ mini ở Mặc định để gọn tầm nhìn; khi đánh đồng đội cần phóng to thì bấm nhanh phím M.",
+    critical: false,
   },
 ];

@@ -20,6 +20,7 @@ import {
 import { diffRkpProfiles } from "@/domains/rkp";
 import {
   useMasteryActions,
+  usePreferences,
   useProfile,
 } from "@/features/app-shell/AppProvider";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
@@ -51,6 +52,7 @@ export function ProfileDrawer({
     resetExclusionsToDefault,
   } = useProfile();
   const { clearMastery } = useMasteryActions();
+  const { preferences, updatePreferences } = usePreferences();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
@@ -275,9 +277,10 @@ export function ProfileDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {tab === "keys" ? (
-            <div className="space-y-3">
+        {tab === "keys" ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* Pinned Non-Scrolling Top Controls */}
+            <div className="shrink-0 space-y-2.5 border-b border-border bg-surface px-4 py-3">
               <div className="flex items-center gap-2">
                 <SearchInput
                   surface="background"
@@ -299,127 +302,146 @@ export function ProfileDrawer({
                 </AppTooltip>
               </div>
 
-              <div className="flex gap-1.5">
-                {(
-                  [
-                    { id: "all", label: `Tất cả (${allCommands.length})` },
-                    { id: "included", label: `Đang bật (${includedCount})` },
-                    {
-                      id: "excluded",
-                      label: `Đang tắt (${allCommands.length - includedCount})`,
-                    },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setFilterMode(t.id)}
-                    className={cn(
-                      "touch-key shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                      filterMode === t.id
-                        ? "bg-surface-tertiary text-foreground"
-                        : "text-muted hover:text-foreground"
-                    )}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-1.5">
-                {filteredCommands.map((row) => (
-                  <div
-                    key={row.command}
-                    className={cn(
-                      "flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition-colors",
-                      row.included
-                        ? "border-border bg-background/65"
-                        : "border-dashed border-border/60 bg-background/25 opacity-60"
-                    )}
-                  >
-                    <AppTooltip
-                      placement="left"
-                      delay={160}
-                      shouldSkipAnimation
-                      triggerClassName="flex min-w-0 flex-1"
-                      content={
-                        <div className="space-y-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-bold leading-snug text-overlay-foreground">
-                              {row.meta.nameVi}
-                            </span>
-                            <KeycapBadge
-                              combo={row.primary}
-                              size="sm"
-                              tone="accent"
-                              className="shrink-0"
-                            />
-                          </div>
-                          <div className="text-[11px] font-normal text-muted">
-                            {row.meta.nameEn}
-                          </div>
-                          {row.meta.valdemarNoteVi && (
-                            <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
-                              {row.meta.valdemarNoteVi}
-                            </p>
-                          )}
-                        </div>
-                      }
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: `Tất cả (${allCommands.length})` },
+                      { id: "included", label: `Đang bật (${includedCount})` },
+                      {
+                        id: "excluded",
+                        label: `Đang tắt (${allCommands.length - includedCount})`,
+                      },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setFilterMode(t.id)}
+                      className={cn(
+                        "touch-key shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        filterMode === t.id
+                          ? "bg-surface-tertiary text-foreground"
+                          : "text-muted hover:text-foreground"
+                      )}
                     >
-                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                        <AoeIcon
-                          src={row.meta.icon}
-                          alt={row.meta.nameVi}
-                          size={28}
-                          rounded="sm"
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0">
-                          <div className="line-clamp-2 text-xs font-bold leading-snug">
-                            {row.meta.shortVi}
-                          </div>
-                          <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted">
-                            {row.meta.nameVi}
-                          </div>
-                        </div>
-                      </div>
-                    </AppTooltip>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <KeycapBadge
-                        combo={row.primary}
-                        size="sm"
-                        tone={row.included ? "accent" : "muted"}
-                      />
-                      <Switch
-                        size="sm"
-                        isSelected={row.included}
-                        onChange={() => void toggleExcludeCommand(row.command)}
-                        aria-label={row.meta.nameVi}
-                      >
-                        <Switch.Content>
-                          <Switch.Control>
-                            <Switch.Thumb />
-                          </Switch.Control>
-                        </Switch.Content>
-                      </Switch>
-                    </div>
-                  </div>
-                ))}
+                {showSystem && (
+                  <span className="inline-flex shrink-0 items-center rounded-md border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                    Hệ thống: Bật
+                  </span>
+                )}
               </div>
 
-              <div className="pt-2">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border/75 bg-background/60 px-2.5 py-1.5">
                 <Switch size="sm" isSelected={showSystem} onChange={setShowSystem}>
-                  <Switch.Content className="flex items-center gap-2 text-[11px] text-muted">
+                  <Switch.Content className="flex items-center gap-2 text-[11px] font-medium text-foreground">
                     <Switch.Control>
                       <Switch.Thumb />
                     </Switch.Control>
-                    <span>Hiện thêm phím hệ thống từ .rkp</span>
+                    <span>Hiện thêm phím hệ thống (.rkp)</span>
                   </Switch.Content>
                 </Switch>
               </div>
             </div>
-          ) : (
+
+            {/* Scrolling Command List */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              {filteredCommands.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted">
+                  Không tìm thấy phím phù hợp.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {filteredCommands.map((row) => (
+                    <div
+                      key={row.command}
+                      className={cn(
+                        "flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition-colors",
+                        row.included
+                          ? "border-border bg-background/65"
+                          : "border-dashed border-border/60 bg-background/25 opacity-60"
+                      )}
+                    >
+                      <AppTooltip
+                        placement="left"
+                        delay={160}
+                        shouldSkipAnimation
+                        triggerClassName="flex min-w-0 flex-1"
+                        content={
+                          <div className="space-y-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="font-bold leading-snug text-overlay-foreground">
+                                {row.meta.nameVi}
+                              </span>
+                              <KeycapBadge
+                                combo={row.primary}
+                                size="sm"
+                                tone="accent"
+                                className="shrink-0"
+                              />
+                            </div>
+                            <div className="text-[11px] font-normal text-muted">
+                              {row.meta.nameEn}
+                            </div>
+                            {row.meta.valdemarNoteVi && (
+                              <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+                                {row.meta.valdemarNoteVi}
+                              </p>
+                            )}
+                          </div>
+                        }
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <AoeIcon
+                            src={row.meta.icon}
+                            alt={row.meta.nameVi}
+                            size={28}
+                            rounded="sm"
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0">
+                            <div className="line-clamp-2 text-xs font-bold leading-snug">
+                              {row.meta.shortVi}
+                            </div>
+                            <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted">
+                              {row.meta.nameVi}
+                            </div>
+                          </div>
+                        </div>
+                      </AppTooltip>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <KeycapBadge
+                          combo={row.primary}
+                          size="sm"
+                          tone={row.included ? "accent" : "muted"}
+                        />
+                        <Switch
+                          size="sm"
+                          isSelected={row.included}
+                          onChange={() => void toggleExcludeCommand(row.command)}
+                          aria-label={row.meta.nameVi}
+                        >
+                          <Switch.Content>
+                            <Switch.Control>
+                              <Switch.Thumb />
+                            </Switch.Control>
+                          </Switch.Content>
+                        </Switch>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
             <div className="space-y-4">
               <div
                 onDragOver={(e) => {
@@ -529,6 +551,30 @@ export function ProfileDrawer({
                 </AppTooltip>
               </div>
 
+              <div className="rounded-xl border border-border bg-background/50 p-3">
+                <Switch
+                  size="sm"
+                  isSelected={Boolean(preferences.autoFullscreenOnPractice)}
+                  onChange={(val) =>
+                    void updatePreferences({ autoFullscreenOnPractice: val })
+                  }
+                >
+                  <Switch.Content className="flex items-start gap-2.5">
+                    <Switch.Control className="mt-0.5 shrink-0">
+                      <Switch.Thumb />
+                    </Switch.Control>
+                    <div className="space-y-0.5 text-left">
+                      <div className="text-xs font-semibold text-foreground">
+                        Tự phóng to khi vào luyện (Desktop)
+                      </div>
+                      <p className="text-[11px] leading-snug text-muted">
+                        Tự bật Toàn màn hình &amp; khóa phím trình duyệt ngay thao tác đầu tiên khi tập để tránh xung đột (Ctrl+W, F1–F12).
+                      </p>
+                    </div>
+                  </Switch.Content>
+                </Switch>
+              </div>
+
               {profileDiff && profileDiff.totalDifferences > 0 && (
                 <div className="space-y-1.5 rounded-xl border border-amber-400/35 bg-amber-500/[0.05] p-3">
                   <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
@@ -585,8 +631,8 @@ export function ProfileDrawer({
                 </div>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </aside>
     </div>
   );

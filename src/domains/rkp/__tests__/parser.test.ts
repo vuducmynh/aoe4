@@ -22,12 +22,23 @@ import {
   preventBrowserDefaultForPractice,
 } from "../../practice/input-guard";
 import {
+  DOUBLE_TAP_WINDOW_MS,
   EMPTY_STICKY_MODIFIERS,
   consumeStickyModifiers,
+  detectCombosFromSequence,
+  evaluateLiveInspectorKey,
   getModifierFromCode,
   hasAnyStickyModifier,
+  resolveInputAgainstProfile,
   toggleStickyModifier,
+  type InputSnapshot,
+  type LiveDoubleTapTracker,
+  type LiveSequenceStep,
 } from "../../practice";
+import {
+  DEFAULT_PREFERENCES,
+  mergePreferencesWithDefaults,
+} from "../../storage";
 import { DEFAULT_DESKTOP_SIGNALS, resolveDeviceLayout } from "../../device";
 import type { NormalizedKeyCombo } from "../types";
 import { COMMANDS_CATALOG, getCommandSearchFields, isSystemNoiseCommand } from "../../aoe4/commands-catalog";
@@ -1272,5 +1283,375 @@ describe("AOE4 Ground-Truth Grid & 25-Civ Integrity Suite", () => {
     assert.equal(suMeta?.secondaryPanelCommand, "access_secondary_ui_panel");
     assert.equal(resolveCommandCombos(profile, "command_card_row03_column05")[0]?.signature, "Delete");
     assert.equal(byKey("standard", "villager-card", "Delete")?.nameEn, "Delete Unit");
+  });
+});
+
+describe("Live Hotkey Inspector & Storage Preference Defaults", () => {
+  const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+  const resolvedCombos = resolveComboLessons(profile);
+  const defaultExcluded = new Set<string>(
+    Object.values(COMMANDS_CATALOG)
+      .filter((c) => !c.defaultIncluded)
+      .map((c) => c.command)
+  );
+
+  const makeKey = (
+    code: string,
+    timestamp: number,
+    mods?: { ctrl?: boolean; shift?: boolean; alt?: boolean }
+  ): InputSnapshot => ({
+    code,
+    isMouse: false,
+    ctrl: Boolean(mods?.ctrl),
+    shift: Boolean(mods?.shift),
+    alt: Boolean(mods?.alt),
+    timestamp,
+  });
+
+  const makeMouse = (
+    code: string,
+    mouseButton: number,
+    timestamp: number
+  ): InputSnapshot => ({
+    code,
+    isMouse: true,
+    mouseButton,
+    ctrl: false,
+    shift: false,
+    alt: false,
+    timestamp,
+  });
+
+  const runLiveSequence = (inputs: InputSnapshot[]) => {
+    let doubleTap: LiveDoubleTapTracker | null = null;
+    let sequence: LiveSequenceStep[] = [];
+    let seq = 1;
+    const evaluations = [];
+    for (const snapshot of inputs) {
+      const res = evaluateLiveInspectorKey({
+        snapshot,
+        profile,
+        excludedSet: defaultExcluded,
+        resolvedCombos,
+        prevDoubleTap: doubleTap,
+        prevSequence: sequence,
+        nextSeq: seq,
+      });
+      if (res) {
+        evaluations.push(res);
+        doubleTap = res.nextDoubleTap;
+        sequence = res.nextSequence;
+        seq++;
+      }
+    }
+    return { evaluations, doubleTap, sequence };
+  };
+
+  it("resolves single keys, modifiers, mouse buttons, secondary matches, 3x5 Grid slots, and unbound keys", () => {
+    // 5 -> Select all Town Centers
+    const tc = resolveInputAgainstProfile({
+      snapshot: makeKey("Digit5", 1000),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(tc.primaryMatch?.commandId, "select_all_town_centers");
+    assert.equal(tc.primaryMatch?.isDoubleTapMatch, false);
+    assert.equal(tc.primaryMatch?.isSystem, false);
+    assert.equal(tc.primaryMatch?.isExcluded, false);
+
+    // Ctrl+F -> Food gatherer (primary) + replay toggle_fow (secondary system)
+    const food = resolveInputAgainstProfile({
+      snapshot: makeKey("KeyF", 1100, { ctrl: true }),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(food.primaryMatch?.commandId, "pick_next_food_gatherer");
+    assert.equal(food.primaryMatch?.icon, "/assets/aoe4/resources/food.png");
+    assert.equal(
+      food.secondaryMatches.some((m) => m.commandId === "toggle_fow" && m.isSystem),
+      true
+    );
+
+    // MouseX2 -> Scout
+    const scout = resolveInputAgainstProfile({
+      snapshot: makeMouse("MouseX2", 4, 1200),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(scout.primaryMatch?.commandId, "pick_next_scout");
+    assert.equal(scout.primaryMatch?.icon, "/assets/aoe4/units/scout.png");
+
+    // 1 -> Infantry (primary) + Control Group 1 (secondary excluded catalog)
+    const group1 = resolveInputAgainstProfile({
+      snapshot: makeKey("Digit1", 1250),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(group1.primaryMatch?.commandId, "pick_all_infantry");
+    assert.equal(group1.secondaryMatches[0]?.commandId, "hkgroup_select1");
+    assert.equal(group1.secondaryMatches[0]?.isExcluded, true);
+
+    // Y -> Secondary UI panel (no redundant modal_card_row01_column06 noise)
+    const secPanel = resolveInputAgainstProfile({
+      snapshot: makeKey("KeyY", 1300),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(secPanel.primaryMatch?.commandId, "access_secondary_ui_panel");
+    assert.equal(
+      secPanel.secondaryMatches.some((m) => m.commandId.startsWith("modal_card_")),
+      false
+    );
+
+    // Q -> 3x5 Grid slot context (Row 1, Col 1)
+    const gridQ = resolveInputAgainstProfile({
+      snapshot: makeKey("KeyQ", 1400),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(gridQ.primaryMatch?.commandId, "grid_slot:Q");
+    assert.equal(gridQ.primaryMatch?.isSystem, false);
+    assert.equal(gridQ.primaryMatch?.isExcluded, false);
+    assert.ok(gridQ.primaryMatch?.nameVi.includes("Hàng 1, Cột 1"));
+
+    // Delete -> 3x5 Grid slot context (Row 3, Col 5)
+    const gridDel = resolveInputAgainstProfile({
+      snapshot: makeKey("Delete", 1450),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(gridDel.primaryMatch?.commandId, "grid_slot:Del");
+    assert.ok(gridDel.primaryMatch?.nameVi.includes("Hàng 3, Cột 5"));
+
+    // Minimal custom .rkp without hud_dynamic_modern still provides standard Grid slot context for plain Q (not Shift+Q)
+    const minimalRkp = parseRkpFile(
+      `profile = {
+        name = "Minimal",
+        bindingGroups = {
+          hud_unit_control = {
+            { command = "select_all_town_centers", keycombos = { { combo = "5", event = "Press", repeatCount = -1 } } },
+          },
+        },
+      }`,
+      "Minimal.rkp"
+    );
+    const minimalQ = resolveInputAgainstProfile({
+      snapshot: makeKey("KeyQ", 1500),
+      isDoubleTap: false,
+      profile: minimalRkp,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(minimalQ.primaryMatch?.commandId, "grid_slot:Q");
+
+    const shiftQ = resolveInputAgainstProfile({
+      snapshot: makeKey("KeyQ", 1550, { shift: true }),
+      isDoubleTap: false,
+      profile: minimalRkp,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(shiftQ.primaryMatch, null);
+
+    // Unbound KeyP -> primaryMatch: null
+    const unboundP = resolveInputAgainstProfile({
+      snapshot: makeKey("KeyP", 1600),
+      isDoubleTap: false,
+      profile,
+      excludedSet: defaultExcluded,
+    });
+    assert.equal(unboundP.primaryMatch, null);
+    assert.deepEqual(unboundP.secondaryMatches, []);
+  });
+
+  it("coalesces double-taps within DOUBLE_TAP_WINDOW_MS only for keys with double-tap bindings", () => {
+    const first = evaluateLiveInspectorKey({
+      snapshot: makeKey("Digit5", 1000),
+      profile,
+      excludedSet: defaultExcluded,
+      resolvedCombos,
+      prevDoubleTap: null,
+      prevSequence: [],
+      nextSeq: 1,
+    });
+    assert.ok(first);
+    assert.equal(first.entry.isDoubleTap, false);
+    assert.equal(first.entry.primaryMatch?.commandId, "select_all_town_centers");
+    assert.equal(first.coalescedPrevSeq, null);
+    assert.equal(first.nextDoubleTap?.lastEntrySeq, 1);
+
+    // Second tap within 300ms <= 650ms -> coalesces into 5 x2 (select_focus_capital)
+    const second = evaluateLiveInspectorKey({
+      snapshot: makeKey("Digit5", 1300),
+      profile,
+      excludedSet: defaultExcluded,
+      resolvedCombos,
+      prevDoubleTap: first.nextDoubleTap,
+      prevSequence: first.nextSequence,
+      nextSeq: 2,
+    });
+    assert.ok(second);
+    assert.equal(second.entry.isDoubleTap, true);
+    assert.equal(second.entry.deltaMs, 300);
+    assert.equal(second.entry.primaryMatch?.commandId, "select_focus_capital");
+    assert.equal(second.entry.primaryMatch?.isDoubleTapMatch, true);
+    assert.deepEqual(second.entry.keyTokens, ["5", "×2"]);
+    assert.equal(second.entry.keyLabel, "5 ×2");
+    assert.equal(second.coalescedPrevSeq, 1);
+    assert.equal(second.nextDoubleTap, null);
+    // Sequence replaced trailing single-tap 5 with double-tap 5 x2
+    assert.equal(second.nextSequence.length, 1);
+    assert.equal(second.nextSequence[0]?.isDoubleTap, true);
+
+    // Second tap AFTER DOUBLE_TAP_WINDOW_MS stays a fresh single tap
+    const lateTap = evaluateLiveInspectorKey({
+      snapshot: makeKey("Digit5", 1000 + DOUBLE_TAP_WINDOW_MS + 100),
+      profile,
+      excludedSet: defaultExcluded,
+      resolvedCombos,
+      prevDoubleTap: first.nextDoubleTap,
+      prevSequence: first.nextSequence,
+      nextSeq: 2,
+    });
+    assert.ok(lateTap);
+    assert.equal(lateTap.entry.isDoubleTap, false);
+    assert.equal(lateTap.coalescedPrevSeq, null);
+    assert.equal(lateTap.entry.primaryMatch?.commandId, "select_all_town_centers");
+
+    // Non-double-tap key (Q) tapped twice quickly does NOT coalesce (essential for Ctrl+W -> Q -> Q)
+    const qRun = runLiveSequence([
+      makeKey("KeyQ", 2000),
+      makeKey("KeyQ", 2150),
+    ]);
+    assert.equal(qRun.evaluations[1]?.entry.isDoubleTap, false);
+    assert.equal(qRun.evaluations[1]?.coalescedPrevSeq, null);
+    assert.equal(qRun.sequence.length, 2);
+  });
+
+  it("detects live Valdemar combo completions and prefix hints across single and double-tap sequences", () => {
+    // 5 -> Q completes macro-no-look-villager
+    const tcVillager = runLiveSequence([
+      makeKey("Digit5", 1000),
+      makeKey("KeyQ", 1250),
+    ]);
+    assert.equal(
+      tcVillager.evaluations[1]?.entry.completedCombos.some(
+        (m) => m.combo.id === "macro-no-look-villager" && m.matchedStepCount === 2
+      ),
+      true
+    );
+
+    // 1 -> Y -> Q completes infantry-field-ram
+    const fieldRam = runLiveSequence([
+      makeKey("Digit1", 2000),
+      makeKey("KeyY", 2200),
+      makeKey("KeyQ", 2400),
+    ]);
+    assert.equal(
+      fieldRam.evaluations[2]?.entry.completedCombos.some(
+        (m) => m.combo.id === "infantry-field-ram" && m.matchedStepCount === 3
+      ),
+      true
+    );
+
+    // 1 -> 5 -> Q -> 1 x2 completes micro-macro-snapback via double-tap coalescing!
+    const snapback = runLiveSequence([
+      makeKey("Digit1", 3000),
+      makeKey("Digit5", 3250),
+      makeKey("KeyQ", 3500),
+      makeKey("Digit1", 3800),
+      makeKey("Digit1", 4000),
+    ]);
+    const finalEval = snapback.evaluations[4];
+    assert.ok(finalEval);
+    assert.equal(finalEval.entry.isDoubleTap, true);
+    assert.equal(finalEval.coalescedPrevSeq, 4);
+    assert.equal(
+      finalEval.entry.completedCombos.some(
+        (m) => m.combo.id === "micro-macro-snapback" && m.matchedStepCount === 4
+      ),
+      true
+    );
+
+    // Ctrl+W alone suggests pull-wood-build-house next step Q, then Q -> Q completes it
+    const woodHouse = runLiveSequence([
+      makeKey("KeyW", 5000, { ctrl: true }),
+      makeKey("KeyQ", 5300),
+      makeKey("KeyQ", 5500),
+    ]);
+    const firstHint = woodHouse.evaluations[0]?.entry.nextComboHints[0];
+    assert.equal(firstHint?.combo.id, "pull-wood-build-house");
+    assert.equal(firstHint?.completedSteps, 1);
+    assert.equal(firstHint?.nextStep.primary?.code, "KeyQ");
+    assert.equal(
+      woodHouse.evaluations[2]?.entry.completedCombos.some(
+        (m) => m.combo.id === "pull-wood-build-house" && m.matchedStepCount === 3
+      ),
+      true
+    );
+
+    // Gap > 2500ms breaks combo continuity cleanly
+    const staleGap = detectCombosFromSequence({
+      sequence: [
+        { snapshot: makeKey("Digit5", 1000), isDoubleTap: false, timestamp: 1000 },
+        { snapshot: makeKey("KeyQ", 4000), isDoubleTap: false, timestamp: 4000 },
+      ],
+      resolvedCombos,
+      now: 4000,
+    });
+    assert.equal(staleGap.completedCombos.length, 0);
+  });
+
+  it("ignores standalone modifiers & empty/Unidentified codes, caps sequence length to 8, and merges preference defaults cleanly", () => {
+    for (const modCode of [
+      "ControlLeft",
+      "ControlRight",
+      "ShiftLeft",
+      "AltLeft",
+      "MetaLeft",
+      "",
+      "Unidentified",
+    ]) {
+      const ignored = evaluateLiveInspectorKey({
+        snapshot: makeKey(modCode, 1000, { ctrl: modCode.startsWith("Control") }),
+        profile,
+        excludedSet: defaultExcluded,
+        resolvedCombos,
+        prevDoubleTap: null,
+        prevSequence: [],
+        nextSeq: 1,
+      });
+      assert.equal(ignored, null, `Expected "${modCode}" to return null`);
+    }
+
+    // Sequence buffer caps at 8 entries even after 12 rapid keypresses
+    const twelveKeys = Array.from({ length: 12 }, (_, idx) =>
+      makeKey("KeyP", 1000 + idx * 100)
+    );
+    const { sequence } = runLiveSequence(twelveKeys);
+    assert.equal(sequence.length, 8);
+    assert.equal(sequence[0]?.timestamp, 1400);
+    assert.equal(sequence[7]?.timestamp, 2100);
+
+    // Storage preference defaults and legacy IndexedDB upgrade safety
+    assert.equal(DEFAULT_PREFERENCES.fullscreenTipDismissed, false);
+    assert.equal(DEFAULT_PREFERENCES.autoFullscreenOnPractice, false);
+
+    const legacyMerged = mergePreferencesWithDefaults({
+      id: "prefs",
+      hintLevel: "fade",
+      soundEnabled: false,
+      fullscreenTipDismissed: undefined,
+      autoFullscreenOnPractice: undefined,
+    });
+    assert.equal(legacyMerged.hintLevel, "fade");
+    assert.equal(legacyMerged.soundEnabled, false);
+    assert.equal(legacyMerged.fullscreenTipDismissed, false);
+    assert.equal(legacyMerged.autoFullscreenOnPractice, false);
   });
 });

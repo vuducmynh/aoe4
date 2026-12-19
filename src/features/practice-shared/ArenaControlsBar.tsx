@@ -1,15 +1,21 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
   ArrowShrinkIcon,
+  Cancel01Icon,
   FullScreenIcon,
   Target01Icon,
 } from "@hugeicons/core-free-icons";
-import type { HintLevel } from "@/domains/practice";
+import {
+  getModifierFromCode,
+  isUiOverlayOrInputActive,
+  type HintLevel,
+} from "@/domains/practice";
 import type { BrowserConflictKind } from "@/domains/rkp";
+import { usePreferences } from "@/features/app-shell/AppProvider";
 import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 import { useKeyboardLock } from "@/features/practice-shared/useKeyboardLock";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
@@ -43,8 +49,10 @@ export function ArenaControlsBar({
   rightSlot,
 }: ArenaControlsBarProps) {
   const device = useDeviceProfile();
+  const { preferences, updatePreferences, hydrated } = usePreferences();
   const { isFullscreen, isLocked, lockNotice, toggleKeyboardLock, exitFullscreen } =
     useKeyboardLock();
+  const autoTriggeredRef = useRef(false);
 
   const canLock = showKeyboardLock && device.canUseKeyboardLock;
   const showFullscreenControl = canLock || isFullscreen;
@@ -54,6 +62,74 @@ export function ArenaControlsBar({
     (activeConflict === "close-tab" ||
       activeConflict === "switch-tab" ||
       activeConflict === "mouse-nav");
+
+  const showFullscreenTip =
+    hydrated &&
+    canLock &&
+    !isFullscreen &&
+    !preferences.fullscreenTipDismissed &&
+    !showConflictAlert &&
+    !lockNotice;
+
+  // Optional auto-fullscreen on first genuine user gesture when explicitly enabled in preferences
+  useEffect(() => {
+    if (isFullscreen) {
+      autoTriggeredRef.current = true;
+      return;
+    }
+    if (
+      !hydrated ||
+      !preferences.autoFullscreenOnPractice ||
+      !canLock ||
+      autoTriggeredRef.current
+    ) {
+      return;
+    }
+
+    const cleanup = () => {
+      window.removeEventListener("pointerdown", triggerOnce, { capture: true });
+      window.removeEventListener("keydown", triggerOnce, { capture: true });
+    };
+
+    const triggerOnce = (e: Event) => {
+      if (autoTriggeredRef.current || document.fullscreenElement) {
+        cleanup();
+        return;
+      }
+      if (isUiOverlayOrInputActive(e.target)) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          '[data-fullscreen-toggle="true"], [data-dismiss-fs-tip="true"], header, nav'
+        )
+      ) {
+        return;
+      }
+      if (e.type === "keydown") {
+        const ke = e as KeyboardEvent;
+        if (
+          ke.key === "Escape" ||
+          ke.metaKey ||
+          getModifierFromCode(ke.code) !== null
+        ) {
+          return;
+        }
+      }
+      autoTriggeredRef.current = true;
+      cleanup();
+      void toggleKeyboardLock().catch(() => {});
+    };
+
+    window.addEventListener("pointerdown", triggerOnce, { capture: true });
+    window.addEventListener("keydown", triggerOnce, { capture: true });
+    return cleanup;
+  }, [
+    canLock,
+    hydrated,
+    isFullscreen,
+    preferences.autoFullscreenOnPractice,
+    toggleKeyboardLock,
+  ]);
 
   return (
     <div className="space-y-2">
@@ -127,6 +203,7 @@ export function ArenaControlsBar({
             >
               <button
                 type="button"
+                data-fullscreen-toggle="true"
                 aria-label={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình & khóa phím"}
                 aria-pressed={isFullscreen}
                 onClick={() => void toggleKeyboardLock()}
@@ -174,6 +251,47 @@ export function ArenaControlsBar({
         </div>
       )}
 
+      {/* Non-intrusive dismissible 1-line Fullscreen tip */}
+      {showFullscreenTip && (
+        <div
+          role="note"
+          className="flex items-center justify-between gap-2 rounded-xl border border-border/75 bg-surface/75 px-3 py-1.5 text-xs text-muted"
+        >
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <HugeiconsIcon
+              icon={FullScreenIcon}
+              size={13}
+              strokeWidth={2}
+              className="shrink-0 text-amber-500"
+            />
+            <span className="truncate">
+              Mẹo: Bật Toàn màn hình để khóa phím trình duyệt (Ctrl+W, F1–F12), tránh xung đột khi tập.
+            </span>
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              data-fullscreen-toggle="true"
+              onClick={() => void toggleKeyboardLock()}
+              className="whitespace-nowrap font-bold text-amber-600 transition-colors hover:underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-400"
+            >
+              Phóng to ngay
+            </button>
+            <button
+              type="button"
+              data-dismiss-fs-tip="true"
+              aria-label="Ẩn gợi ý"
+              onClick={() =>
+                void updatePreferences({ fullscreenTipDismissed: true })
+              }
+              className="touch-key inline-flex h-5 w-5 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2.3} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Contextual 1-line micro-alert ONLY when active key is browser-reserved & not locked */}
       {showConflictAlert && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
@@ -185,6 +303,7 @@ export function ArenaControlsBar({
           </span>
           <button
             type="button"
+            data-fullscreen-toggle="true"
             onClick={() => void toggleKeyboardLock()}
             className="shrink-0 whitespace-nowrap font-bold text-amber-600 underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-400"
           >

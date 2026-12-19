@@ -18,6 +18,7 @@ import {
   CancelCircleIcon,
   CheckmarkCircle02Icon,
   FireIcon,
+  Infinity01Icon,
   RefreshIcon,
   TrophyIcon,
 } from "@hugeicons/core-free-icons";
@@ -635,8 +636,11 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
               onChange={(id) => restartSession(id as SoloCategory)}
             />
 
-            <AppTooltip content="Chế độ lượt 20 câu (có bảng tổng kết) hoặc luyện vô tận">
-              <div className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-background/75 p-0.5">
+            <div className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-background/75 p-0.5">
+              <AppTooltip
+                content="Chế độ lượt 20 câu (có bảng tổng kết)"
+                triggerClassName="inline-flex h-full"
+              >
                 <button
                   type="button"
                   aria-pressed={sessionMode === "sprint20"}
@@ -650,21 +654,31 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                 >
                   20 câu
                 </button>
+              </AppTooltip>
+              <AppTooltip
+                content="Luyện vô tận"
+                triggerClassName="inline-flex h-full"
+              >
                 <button
                   type="button"
+                  aria-label="Luyện vô tận"
                   aria-pressed={sessionMode === "endless"}
                   onClick={() => handleSwitchMode("endless")}
                   className={cn(
-                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "touch-key inline-flex h-full shrink-0 items-center justify-center whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                     sessionMode === "endless"
                       ? "bg-surface-tertiary text-foreground"
                       : "text-muted hover:text-foreground"
                   )}
                 >
-                  ∞
+                  <HugeiconsIcon
+                    icon={Infinity01Icon}
+                    size={15}
+                    strokeWidth={2.2}
+                  />
                 </button>
-              </div>
-            </AppTooltip>
+              </AppTooltip>
+            </div>
           </>
         }
         rightSlot={

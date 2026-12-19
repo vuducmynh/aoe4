@@ -11,7 +11,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/town-center.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím trung lập khóa cứng ở giữa bàn phím (5), chia đôi khu Quân (1–4) và Nhà quân (6–0). Kết hợp camera 'Chỉ chọn' để bấm 5 → Q xin dân liên tục mà không giật màn hình.",
+      "Phím trung lập khóa cứng ở giữa bàn phím (5), chia đôi khu Quân (1–4) và Nhà sản xuất (6–0). Kết hợp camera 'Chỉ chọn' để bấm 5 → Q xin dân liên tục mà không giật màn hình.",
     zone: "center-tc",
     priority: 1,
   },
@@ -37,7 +37,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/villager.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Đặt ngay góc trên phím Tab (` / ~), cực dễ với tới bằng ngón áp út. Đây là mục DUY NHẤT Valdemar để 'Chọn và định tâm camera' để nhảy thẳng tới giao việc ngay.",
+      "Đặt ngay góc trên phím Tab (` / ~), rất dễ với tới. Mục DUY NHẤT Valdemar để 'Chọn và định tâm camera' để nhảy thẳng tới giao việc ngay.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -50,7 +50,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/keep.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Cực đỉnh khi chơi Vương quốc Hồi giáo Delhi có công nghệ 'Pháo đài làng': giữ Ctrl+5 → Q xin dân từ Thành lũy bằng đúng trí nhớ cơ bắp phím 5 của Nhà chính.",
+      "Dành riêng khi chơi Delhi có công nghệ 'Pháo đài làng': giữ thêm Ctrl bấm đúng phím 5 để xin dân từ Thành lũy theo trí nhớ cơ bắp TC (civ khác không cần).",
     zone: "center-tc",
     priority: 2,
   },
@@ -130,7 +130,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/resources/stone.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+S (Stone) — lấy ngay dân đang đào đá đi xây Nhà chính thứ 2, Tường đá hoặc Thành lũy.",
+      "Ctrl+S (Stone) — lấy ngay 1 dân đang đào đá đi xây Nhà chính thứ 2, Tường đá hoặc Thành lũy mà không cần quay camera về nhà.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -158,7 +158,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/archery-range.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím 7: Chọn toàn bộ Trường bắn để xả Cung thủ / Nỏ binh / Pháo thủ liên tục ngay giữa giao tranh mà không giật camera.",
+      "Phím 7: Chọn toàn bộ Trường bắn để xả quân tầm xa ngay giữa giao tranh không giật camera; hỗ trợ gán Ctrl+7 ghi đè cho nhà tiền phương.",
     zone: "right-prod",
     priority: 1,
   },
@@ -184,7 +184,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/siege-workshop.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím 9: Chọn toàn bộ Xưởng vũ khí công thành để ra Máy phóng lao, Máy bắn đá, Máy lăng đá, Súng thần công.",
+      "Phím 9: Chọn toàn bộ Xưởng công thành không giật camera để xả máy công thành ngay giữa giao tranh.",
     zone: "right-prod",
     priority: 1,
   },
@@ -198,7 +198,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "macro-fkeys",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Valdemar dùng F1 + chuột phải để đặt chung một Điểm tập kết (Rally Point) cho toàn bộ nhà lính ra thẳng mặt trận.",
+      "Valdemar không dùng F1 để duyệt từng nhà quân, mà chỉ bấm F1 + chuột phải đặt chung Điểm tập kết (Rally Point) cho mọi nhà quân.",
     zone: "top-fkeys",
     priority: 1,
   },
@@ -235,7 +235,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/wonder.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "F4: Truy cập nhanh các Cột mốc đặc biệt (như Ngôi nhà Trí tuệ, Trường đào tạo kỵ binh, Lâu đài trắng...) tùy nền văn minh.",
+      "F4: Chọn nhanh Cột mốc (Landmarks), Kỳ quan và Nhà chính Thủ đô — chỉ thực sự cần tùy từng nền văn minh.",
     zone: "top-fkeys",
     priority: 2,
   },
@@ -261,7 +261,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/keep.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "F6 để xoay vòng kiểm tra hoặc chọn mục tiêu bắn cho từng Thành lũy riêng lẻ.",
+      "F6 xoay vòng qua từng Thành lũy riêng lẻ (khác với Ctrl+5 chọn tất cả Thành lũy cùng lúc).",
     zone: "top-fkeys",
     priority: 2,
   },
@@ -289,7 +289,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/archer.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Gán sẵn phím 2 cho Cung thủ / Nỏ binh / Pháo thủ — cực dễ tách tuyến sau để bắn tập trung (target-fire) hoặc vừa bắn vừa lùi.",
+      "Gán sẵn phím 2 cho toàn bộ quân đánh xa khi nhóm 2 trống — tiện tách tuyến sau bắn tập trung (target-fire) hoặc vừa bắn vừa lùi.",
     zone: "left-army",
     priority: 1,
   },
@@ -464,7 +464,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "queue-reaction",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Mở bảng phụ (Y) để bộ binh dựng Trục phá ngoài thực địa, nâng cấp Xưởng công thành, Bến tàu hoặc xin quân từ Thành lũy Anh.",
+      "Phím chuẩn AOE4 (Y) mở bảng lệnh phụ: bộ binh dựng công thành thực địa (Trục phá), xem nâng cấp Xưởng công thành và Bến tàu.",
     zone: "other",
     priority: 1,
     aliases: ["y", "secondary", "bang phu", "field siege", "ram", "truc pha", "siege engineering"],
@@ -478,7 +478,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Set control group 1",
     category: "control-groups",
     defaultIncluded: true,
-    valdemarNoteVi: "Gán quân chủ lực vào nhóm 1 (ghi đè phím sẵn). Click đất trống + Ctrl+1 để xóa ghi đè.",
+    valdemarNoteVi:
+      "Gán quân vào nhóm 1 (ghi đè phím sẵn). Click đất trống + Ctrl+1 để gỡ nhóm, trả phím 1 về chọn toàn bộ bộ binh cận chiến.",
     zone: "left-army",
     priority: 1,
     aliases: ["control group", "nhom 1", "ctrl 1"],
@@ -490,7 +491,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Set control group 3",
     category: "control-groups",
     defaultIncluded: true,
-    valdemarNoteVi: "Đầu trận gán Lính do thám vào phím 3 để đảo góc máy nhanh.",
+    valdemarNoteVi:
+      "Đầu trận gán Lính do thám vào nhóm 3 để đảo góc máy nhanh; về sau gỡ nhóm (click đất trống + Ctrl+3) để phím 3 gọi vũ khí công thành.",
     zone: "left-army",
     priority: 2,
     aliases: ["scout", "trinh sat", "nhom 3"],
@@ -502,7 +504,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Focus on control group 1",
     category: "control-groups",
     defaultIncluded: true,
-    valdemarNoteVi: "Bấm đúp 1 để kéo camera thẳng lên mặt trận nhóm 1.",
+    valdemarNoteVi:
+      "Kỹ thuật Đảo góc máy (Unit Cycling): bấm đúp 1 để camera nhảy thẳng tới nhóm 1 mà không cần dò minimap.",
     zone: "left-army",
     priority: 1,
     aliases: ["unit cycling", "dao goc may", "focus 1"],
@@ -575,7 +578,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Focus on Selected Unit(s)",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Mouse 4 Valdemar ít dùng, mặc định tắt khỏi bài tập.",
+    valdemarNoteVi:
+      "Nút hông Mouse 4 căn giữa camera vào đơn vị đang chọn — Valdemar hầu như ít dùng và cho biết bỏ đi cũng không sao.",
     zone: "mouse",
     priority: 3,
   },
@@ -586,7 +590,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Select all units",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Valdemar đẩy ra phím End để tránh bấm nhầm.",
+    valdemarNoteVi:
+      "Valdemar đẩy ra tận phím End để tránh bấm nhầm — hiếm khi dùng, may ra ở chế độ Du mục (Nomad) rồi lọc lấy dân.",
     zone: "other",
     priority: 3,
   },
@@ -597,7 +602,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Cycle through idle military units",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Valdemar dùng Ctrl+Z thay vì phím phẩy (,).",
+    valdemarNoteVi:
+      "Xoay vòng từng lính nhàn rỗi (phím phẩy) — Valdemar không dùng vì đã có Ctrl+Z gom toàn bộ quân nhàn rỗi nhanh hơn.",
     zone: "other",
     priority: 3,
   },
@@ -608,7 +614,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Toggle team-based or unique player colors",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Đã bật cố định màu Theo đội trong Cài đặt.",
+    valdemarNoteVi:
+      "Đổi nhanh giữa màu riêng và màu Theo đội — không cần dùng vì Valdemar đã bật cố định màu Theo đội trong Cài đặt.",
     zone: "other",
     priority: 3,
   },
@@ -619,7 +626,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Attack Ping",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Phím giao tiếp đồng đội — loại trừ mặc định để tập trung vào macro/micro.",
+    valdemarNoteVi: "Gửi dấu ping tấn công cho đồng đội — loại trừ mặc định để tập trung vào macro/micro.",
     zone: "other",
     priority: 3,
   },
@@ -630,7 +637,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Defend Ping",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Phím giao tiếp đồng đội — loại trừ mặc định.",
+    valdemarNoteVi: "Gửi dấu ping phòng thủ cho đồng đội — loại trừ mặc định khỏi bài luyện.",
     zone: "other",
     priority: 3,
   },
@@ -641,14 +648,15 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Notify Ping",
     category: "utility-excluded",
     defaultIncluded: false,
-    valdemarNoteVi: "Phím giao tiếp đồng đội — loại trừ mặc định.",
+    valdemarNoteVi: "Gửi dấu ping thông báo cho đồng đội — loại trừ mặc định khỏi bài luyện.",
     zone: "other",
     priority: 3,
   },
 };
 
-// Auto-generate metadata for remaining hkgroup_select/set/add/focus/remove 0..9 cleanly
+// Auto-generate metadata for remaining hkgroup_select/set/add/focus/remove/add_exclusively 0..9 cleanly
 for (let n = 0; n <= 9; n++) {
+  const groupZone = n >= 1 && n <= 4 ? "left-army" : n === 5 ? "center-tc" : "right-prod";
   const selectId = `hkgroup_select${n}`;
   if (!COMMANDS_CATALOG[selectId]) {
     COMMANDS_CATALOG[selectId] = {
@@ -660,9 +668,9 @@ for (let n = 0; n <= 9; n++) {
       defaultIncluded: false,
       valdemarNoteVi:
         n === 5
-          ? "Phím 5 được Valdemar khóa trống sạch mọi nhóm điều khiển để dành độc quyền cho Nhà chính!"
+          ? "Valdemar để trống hoàn toàn nhóm 5 để khóa cứng phím 5 độc quyền cho Nhà chính (TC)."
           : `Nhóm điều khiển ${n} — khi chưa gán sẽ tự lùi về phím gán sẵn tương ứng.`,
-      zone: n >= 1 && n <= 4 ? "left-army" : n === 5 ? "center-tc" : "right-prod",
+      zone: groupZone,
       priority: 3,
     };
   }
@@ -675,8 +683,11 @@ for (let n = 0; n <= 9; n++) {
       nameEn: `Set control group ${n}`,
       category: "utility-excluded",
       defaultIncluded: false,
-      valdemarNoteVi: `Đặt nhóm điều khiển ${n} (click đất trống rồi bấm Ctrl+${n} để xóa ghi đè).`,
-      zone: n >= 1 && n <= 4 ? "left-army" : n === 5 ? "center-tc" : "right-prod",
+      valdemarNoteVi:
+        n === 5
+          ? "Valdemar bỏ gán tạo nhóm 5 để khóa cứng phím 5 cho Nhà chính (Ctrl+5 được dùng chọn tất cả Thành lũy)."
+          : `Đặt nhóm điều khiển ${n} (click đất trống rồi bấm Ctrl+${n} để xóa ghi đè).`,
+      zone: groupZone,
       priority: 3,
     };
   }
@@ -689,8 +700,11 @@ for (let n = 0; n <= 9; n++) {
       nameEn: `Focus on control group ${n}`,
       category: "utility-excluded",
       defaultIncluded: false,
-      valdemarNoteVi: `Bấm đúp ${n} để nhảy camera về nhóm điều khiển ${n}.`,
-      zone: n >= 1 && n <= 4 ? "left-army" : n === 5 ? "center-tc" : "right-prod",
+      valdemarNoteVi:
+        n === 5
+          ? "Valdemar bỏ gán bấm đúp nhóm 5 — bấm đúp phím 5 dành riêng để nhảy camera về Nhà chính Thủ đô."
+          : `Bấm đúp ${n} để nhảy camera về nhóm điều khiển ${n}.`,
+      zone: groupZone,
       priority: 3,
     };
   }
@@ -703,8 +717,45 @@ for (let n = 0; n <= 9; n++) {
       nameEn: `Add to control group ${n}`,
       category: "utility-excluded",
       defaultIncluded: false,
-      valdemarNoteVi: `Giữ Shift+${n} để cộng thêm quân/nhà vào nhóm ${n}.`,
-      zone: n >= 1 && n <= 4 ? "left-army" : n === 5 ? "center-tc" : "right-prod",
+      valdemarNoteVi:
+        n === 5
+          ? "Valdemar bỏ gán thêm vào nhóm 5 để không bao giờ vô tình ghi đè phím Nhà chính (5)."
+          : `Giữ Shift+${n} để cộng thêm quân/nhà vào nhóm ${n}.`,
+      zone: groupZone,
+      priority: 3,
+    };
+  }
+  const removeId = `hkgroup_remove${n}`;
+  if (!COMMANDS_CATALOG[removeId]) {
+    COMMANDS_CATALOG[removeId] = {
+      command: removeId,
+      nameVi: `Loại bỏ đơn vị đã chọn khỏi nhóm điều khiển ${n}`,
+      shortVi: `Gỡ khỏi nhóm ${n}`,
+      nameEn: `Remove selected unit(s) from control group ${n}`,
+      category: "utility-excluded",
+      defaultIncluded: false,
+      valdemarNoteVi:
+        n === 5
+          ? "Nhóm 5 được Valdemar bỏ trống hoàn toàn để khóa cứng phím 5 cho Nhà chính."
+          : `Giữ Ctrl+Alt+${n} để rút các đơn vị đang chọn ra khỏi nhóm điều khiển ${n}.`,
+      zone: groupZone,
+      priority: 3,
+    };
+  }
+  const addExclId = `hkgroup_add_exclusively${n}`;
+  if (!COMMANDS_CATALOG[addExclId]) {
+    COMMANDS_CATALOG[addExclId] = {
+      command: addExclId,
+      nameVi: `Chuyển độc quyền đơn vị đã chọn vào nhóm điều khiển ${n}`,
+      shortVi: `Chuyển riêng vào nhóm ${n}`,
+      nameEn: `Add selected unit(s) exclusively to control group ${n}`,
+      category: "utility-excluded",
+      defaultIncluded: false,
+      valdemarNoteVi:
+        n === 5
+          ? "Nhóm 5 được Valdemar bỏ trống hoàn toàn để khóa cứng phím 5 cho Nhà chính."
+          : `Giữ Ctrl+Shift+${n} để thêm đơn vị vào nhóm ${n} đồng thời gỡ khỏi mọi nhóm khác.`,
+      zone: groupZone,
       priority: 3,
     };
   }

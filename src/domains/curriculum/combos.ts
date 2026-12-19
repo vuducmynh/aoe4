@@ -16,7 +16,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Bạn đang quan sát mặt trận hoặc điều Lính do thám gom cừu. Nhờ để Nhà chính ở 'Chỉ chọn', hãy chọn toàn bộ TC và xếp hàng xin Dân làng mà KHÔNG kéo màn hình về nhà.",
     proTipVi:
-      "Lặp lại nhịp 5 → Q mỗi 15–20 giây như phản xạ vô điều kiện. Nhìn góc trái Hàng đợi xây dựng chung để đảm bảo TC luôn sáng đèn!",
+      "Kết hợp cài đặt 'Chỉ chọn' để bấm 5 → Q xin dân liên tục (mỗi ~20s) mà không giật camera về nhà; liếc góc trái Hàng đợi chung để tránh quên xin dân.",
     heroIcon: "/assets/aoe4/buildings/town-center.png",
     steps: [
       {
@@ -49,7 +49,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Đang điều khiển nhóm quân chủ lực (Nhóm 1), bạn tranh thủ xin thêm Dân làng rồi giật camera bám sát lại ngay đội hình nhóm 1.",
     proTipVi:
-      "Tất cả diễn ra trong chưa đầy 1 giây — không cần đụng chuột vào bản đồ mini!",
+      "Đang micro nhóm 1 vẫn bấm 5 → Q xin dân không giật góc máy, rồi bấm đúp 1 để bám sát lại đội hình mà không cần chạm minimap.",
     heroIcon: "/assets/aoe4/units/man-at-arms.png",
     steps: [
       {
@@ -101,7 +101,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Phút 0–5 đầu trận: đảo góc máy ra Lính do thám (nhóm 3) dò cừu, giật về Nhà chính Thủ đô, xin dân, rồi nhảy thẳng tới con dân nhàn rỗi vừa xây xong nhà.",
     proTipVi:
-      "Valdemar nhấn mạnh: mới tập sẽ hơi chóng mặt, nhưng quen rồi bạn sẽ cắt sạch thời gian dò bản đồ mini và tăng nhịp độ trận đấu cực mạnh.",
+      "Bấm đúp 3 ↔ 5 để đảo liên tục giữa Trinh sát và Nhà chính không cần dò minimap — mới tập hơi chóng mặt nhưng cắt tối đa thời gian di chuyển.",
     heroIcon: "/assets/aoe4/units/scout.png",
     steps: [
       {
@@ -154,7 +154,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Đang đẩy Trường cung binh sát nhà địch và cần dựng gấp 1 Tiền đồn (Outpost) lấy buff tốc bắn — gọi ngay 1 dân làm thực lên xây mà KHÔNG quay camera về nhà!",
     proTipVi:
-      "Chú ý vị trí Tiền đồn trong AOE4 Grid là phím Z (hàng 3 cột 1 của bảng xây Đời I: Q → Z)!",
+      "Ví dụ thực chiến của Valdemar (quân Anh đẩy Cung dài): bấm Ctrl+F gọi 1 dân thực lên xây Tiền đồn (Q → Z) mà không cần lia camera về nhà.",
     heroIcon: "/assets/aoe4/buildings/outpost.png",
     steps: [
       {
@@ -163,7 +163,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
         commandId: "pick_next_food_gatherer",
         fallbackCombo: "Control+F",
         labelVi: "Gọi 1 dân thu thập Lương thực",
-        actionContextVi: "Chọn ngẫu nhiên 1 dân làm thực mà vẫn giữ camera tại mặt trận",
+        actionContextVi: "Chọn 1 dân đang làm thực mà vẫn giữ camera tại mặt trận",
         icon: "/assets/aoe4/resources/food.png",
       },
       {
@@ -195,7 +195,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Phát hiện sắp đầy giới hạn dân số (pop-capped) trong lúc đang bận điều quân: rút nhanh 1 dân chặt gỗ dựng ngay Nhà ở.",
     proTipVi:
-      "Ctrl+W → Q → Q là chuỗi siêu mượt (nếu chơi Tab thường, bật 'Khóa phím trình duyệt' để Ctrl+W không đóng tab!).",
+      "Gọi nhanh 1 dân gỗ (Ctrl+W) dựng Nhà ở (Q → Q) chống kẹt dân số mà không cần lia camera về nhà (bật Toàn màn hình để Ctrl+W không đóng tab).",
     heroIcon: "/assets/aoe4/buildings/house.png",
     steps: [
       {
@@ -235,7 +235,8 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     timestampRef: "08:24 – 08:44",
     scenarioVi:
       "Bãi vàng cũ sắp cạn: kéo nhanh 1 dân vàng đặt Trại khai thác ở bãi vàng mới gần tiền tuyến.",
-    proTipVi: "Nhớ mẹo chữ cái đầu: F (Food), W (Wood), G (Gold), S (Stone) — đều giữ Ctrl!",
+    proTipVi:
+      "Mẹo giữ Ctrl + chữ cái đầu: F (Thực), W (Gỗ), G (Vàng), S (Đá) — gọi ngay 1 dân đào vàng mở mỏ mới mà không cần quay camera về nhà.",
     heroIcon: "/assets/aoe4/buildings/mining-camp.png",
     steps: [
       {
@@ -244,7 +245,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
         commandId: "pick_next_gold_gatherer",
         fallbackCombo: "Control+G",
         labelVi: "Gọi 1 dân thu thập Vàng",
-        actionContextVi: "Chọn nhanh 1 dân đào vàng",
+        actionContextVi: "Chọn nhanh 1 dân đào vàng mà không cần quay camera",
         icon: "/assets/aoe4/resources/gold.png",
       },
       {
@@ -272,11 +273,11 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     subtitleVi: "Vòng lặp macro quân sự chuẩn pro: 6 → 7 → 8 → F1",
     difficulty: "intermediate",
     category: "macro",
-    timestampRef: "08:50 – 12:06",
+    timestampRef: "08:49 – 12:06",
     scenarioVi:
       "Giữa giao tranh Đời III: lần lượt xả Lính giáo từ tất cả Nhà lính (6), Cung thủ từ Trường bắn (7), Kỵ sĩ từ Chuồng ngựa (8), rồi chọn tất cả nhà quân (F1) cắm chung điểm tập kết ra tiền tuyến.",
     proTipVi:
-      "Lướt hàng số 6 → Q → 7 → Q → 8 → Q kết thúc bằng F1: toàn bộ quân tiếp viện tự động đổ về đúng một điểm trên chiến trường!",
+      "Xả quân trực tiếp từ 6–7–8 không giật camera, rồi bấm F1 + chuột phải đặt chung một điểm tập kết (rally point) cho mọi nhà quân.",
     heroIcon: "/assets/aoe4/buildings/barracks.png",
     steps: [
       {
@@ -346,14 +347,14 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
   {
     id: "eco-upgrades-tab-cycle",
     titleVi: "Duyệt nâng cấp Kinh tế bằng F2 + Tab",
-    subtitleVi: "Bấm Xe đẩy tay, Rìu rộng bản & Cuốc chim không cần nhìn về nhà",
+    subtitleVi: "Bấm nâng cấp Nhà xay lương & Trại đốn gỗ không cần nhìn về nhà",
     difficulty: "intermediate",
     category: "macro",
     timestampRef: "09:01 – 09:07",
     scenarioVi:
-      "Vừa lên Thời phong kiến (II): dùng F2 chọn toàn bộ công trình kinh tế, bấm nâng cấp Nhà xay lương, Tab sang Trại đốn gỗ nâng cấp gỗ, rồi Tab sang Trại khai thác!",
+      "Vừa lên Thời phong kiến (II): dùng F2 chọn toàn bộ công trình kinh tế, bấm nâng cấp Xe đẩy tay tại Nhà xay lương, rồi bấm Tab sang Trại đốn gỗ nâng cấp chặt gỗ mà không cần quay về nhà.",
     proTipVi:
-      "Nhờ F2 + Tab, bạn không bao giờ phải đi tìm từng Nhà xay lương hay Trại đốn gỗ rải rác khắp bản đồ nữa.",
+      "F2 chọn toàn bộ công trình kinh tế rồi bấm Tab chuyển từng loại nhà — bấm sạch nâng cấp mà không cần đi tìm từng nhà trên bản đồ.",
     heroIcon: "/assets/aoe4/technologies/wheelbarrow.png",
     steps: [
       {
@@ -404,7 +405,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Chuẩn bị mở giao tranh Cung thủ: bấm F3 gọi Lò rèn, nâng cấp ngay Mũi tên bọc thép (W) và Tấm sắt lót dưới lưới (S), sau đó Tab sang Đại học nếu đã lên Đời IV.",
     proTipVi:
-      "Cột 1 (Q/A) là Công/Giáp cận chiến; Cột 2 (W/S) là Công/Giáp tầm xa — nhớ quy tắc cột này sẽ bấm Lò rèn cực nhanh!",
+      "F3 + Tab duyệt nhanh Lò rèn và Đại học không cần quay về nhà. Mẹo Lò rèn: cột Q/A là cận chiến, cột W/S là tầm xa.",
     heroIcon: "/assets/aoe4/buildings/blacksmith.png",
     steps: [
       {
@@ -453,7 +454,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Chỉ thiếu 50 Lương thực để bấm lên Thời lâu đài (III): chọn TC hủy bớt 1 dân đang xếp hàng bằng phím B, rồi chọn Nhà lính hủy sạch hàng đợi lính bằng phím N để gom tài nguyên!",
     proTipVi:
-      "Ngón cái đặt trên Space: gẩy nhẹ lên B để hủy 1 mục cuối, lướt sang N để hủy toàn bộ hàng đợi của các nhà đang chọn.",
+      "Ngón cái đặt trên Space: chạm B hủy 1 mục cuối (lấy lại thực tối ưu lên đời), lướt sang N hủy toàn bộ hàng đợi của các nhà đang chọn.",
     heroIcon: "/assets/aoe4/buildings/town-center.png",
     steps: [
       {
@@ -502,7 +503,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Bạn dựng 4 Nhà lính sát nhà địch và KHÔNG muốn đẻ quân từ nhà ở hậu phương: gán Ctrl+6 ghi đè phím 6, xả quân ở tiền phương, rồi khi xong trận click đất trống + Ctrl+6 để trả phím 6 về chọn TẤT CẢ Nhà lính!",
     proTipVi:
-      "Đây là lý do Valdemar tắt 'Phần chọn dính' (Sticky Selection) và chỉ khóa riêng phím 5 — còn phím 6–0 đều ghi đè Proxy Base thoải mái!",
+      "Gán Ctrl+6 cho Nhà lính tiền phương để ghi đè phím 6; khi cần xả lại toàn bộ Nhà lính, click đất trống + Ctrl+6 để gỡ ghi đè (cần tắt Chọn cố định).",
     heroIcon: "/assets/aoe4/buildings/barracks.png",
     steps: [
       {
@@ -562,7 +563,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Kỵ binh địch đột kích bãi gỗ! Gõ Space nhảy thẳng camera tới điểm bị đánh, kéo ngay quân nhàn rỗi (Ctrl+Z) ra chặn; nếu địch đông, gọi tổng lực (Ctrl+A) ứng cứu.",
     proTipVi:
-      "Cột trái Ctrl+Q / Ctrl+A / Ctrl+Z thẳng 1 hàng dưới ngón út, kết hợp ngón cái trên Space tạo phản xạ phòng thủ dưới 0.8 giây.",
+      "Gõ Space (ngón cái) nhảy thẳng tới thông báo bị tấn công, rồi bấm Ctrl+Z gom quân nhàn rỗi hoặc Ctrl+A gọi toàn quân ứng cứu.",
     heroIcon: "/assets/aoe4/units/horseman.png",
     steps: [
       {
@@ -601,7 +602,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Vừa lên Thời lâu đài (III) với 2 Tu viện / Thánh đường: bấm F5 chọn nhà 1 xin Thầy tu cắm ra Thánh tích 1, bấm F5 lần nữa sang nhà 2 cắm ra Thánh tích 2, rồi bấm Caps Lock điều Thầy tu ngoài bản đồ không giật camera!",
     proTipVi:
-      "Đó là lý do Valdemar cố tình để F5 là XOAY VÒNG (Cycle) thay vì chọn tất cả, còn Caps Lock để 'Chỉ chọn' không giật về Nhà nguyện Aachen!",
+      "Valdemar để F5 xoay vòng để tách điểm tập kết từng Tu viện/Nhà thờ ra các Thánh tích khác nhau; Caps Lock 'Chỉ chọn' gọi Giám mục không giật về Nhà nguyện Aachen.",
     heroIcon: "/assets/aoe4/units/monk.png",
     steps: [
       {
@@ -651,7 +652,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     scenarioVi:
       "Chơi Vương quốc Hồi giáo Delhi đã nghiên cứu 'Pháo đài làng' (Village Fortresses): xin dân từ toàn bộ Nhà chính (5 → Q), sau đó giữ thêm Ctrl (Ctrl+5 → Q) để xin dân từ toàn bộ Thành lũy!",
     proTipVi:
-      "Valdemar thử đặt lên F6/F7 đều không quen tay bằng việc giữ nguyên phím 5 và nhấn thêm Ctrl — 100% cùng một chuyển động cơ bắp!",
+      "Chơi Delhi có công nghệ 'Pháo đài làng', giữ thêm Ctrl bấm đúng phím 5 (Ctrl+5 → Q) để xin dân từ Thành lũy theo cùng trí nhớ cơ bắp TC (thử F6/F7 đều không quen bằng).",
     heroIcon: "/assets/aoe4/buildings/keep.png",
     steps: [
       {
@@ -701,7 +702,8 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     timestampRef: "08:24 – 08:44",
     scenarioVi:
       "Vừa gom đủ Đá ở Thời phong kiến (II): kéo ngay dân đang đào đá mở bảng Đời II và đặt Nhà chính thứ 2.",
-    proTipVi: "Ctrl+S (Stone) → W (Đời II) → E (Nhà chính) — chuỗi 3 phím bùng nổ kinh tế 2TC.",
+    proTipVi:
+      "Bấm Ctrl+S gọi 1 dân đào đá không cần quay camera về nhà, rồi W → E đặt ngay Nhà chính thứ 2 (2TC).",
     heroIcon: "/assets/aoe4/buildings/town-center.png",
     steps: [
       {
@@ -710,7 +712,7 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
         commandId: "pick_next_stone_gatherer",
         fallbackCombo: "Control+S",
         labelVi: "Gọi 1 dân khai thác Đá",
-        actionContextVi: "Chọn nhanh dân đang ở mỏ đá",
+        actionContextVi: "Chọn nhanh 1 dân đang ở mỏ đá mà không giật camera",
         icon: "/assets/aoe4/resources/stone.png",
       },
       {
@@ -741,7 +743,8 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     timestampRef: "03:26 – 03:44",
     scenarioVi:
       "Gán Lính do thám vào phím 3, thêm chung vào nhóm 4 Kỵ binh, đẩy Lính do thám soi đường trước rồi cho Kỵ binh lao vào.",
-    proTipVi: "Chỉ hoạt động khi đã tắt 'Nhóm điều khiển độc quyền' trong Cài đặt!",
+    proTipVi:
+      "Tắt 'Nhóm điều khiển độc quyền' để Trinh sát nằm chung cả nhóm 3 và nhóm 4 Kỵ binh: đẩy phím 3 soi đường trước, thấy an toàn mới bấm 4 cho Kỵ binh lao vào.",
     heroIcon: "/assets/aoe4/units/knight.png",
     steps: [
       {
@@ -788,10 +791,11 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     subtitleVi: "Vận hành trọn vẹn nửa trái bàn phím trong giao tranh tổng lực",
     difficulty: "intermediate",
     category: "micro",
-    timestampRef: "07:45 – 08:04",
+    timestampRef: "07:38 – 08:04",
     scenarioVi:
       "Giao tranh tổng lực Đời III: đẩy bộ binh cận chiến chắn tuyến (1), cung thủ bắn tập trung (2), công thành xả đạn (3), kỵ binh vòng sườn (4).",
-    proTipVi: "Nhờ gán sẵn 1–4 theo chủng quân, bạn chỉ cần gỡ nhóm cũ là gọi đúng từng chủng ngay lập tức.",
+    proTipVi:
+      "Nửa trái phím 5 gán sẵn 1 Cận chiến · 2 Tầm xa · 3 Công thành · 4 Kỵ binh — chỉ cần gỡ nhóm điều khiển là gọi thẳng từng chủng quân ngay lập tức.",
     heroIcon: "/assets/aoe4/units/mangonel.png",
     steps: [
       {
@@ -841,7 +845,8 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     timestampRef: "07:12 – 07:38",
     scenarioVi:
       "Luyện trọn động tác giữ Ctrl bằng ngón út đi thẳng cột trái: gọi Hải quân (Ctrl+Q), gọi Toàn quân (Ctrl+A), gom Quân nhàn rỗi (Ctrl+Z).",
-    proTipVi: "3 phím nằm thẳng 1 cột Q – A – Z nên chỉ cần giữ nguyên Ctrl và lướt ngón áp út.",
+    proTipVi:
+      "Ba tổ hợp Hải quân (Ctrl+Q), Toàn quân (Ctrl+A) và Quân nhàn rỗi (Ctrl+Z) nằm thẳng 1 cột bên trái — giữ Ctrl bấm cực tự nhiên.",
     heroIcon: "/assets/aoe4/units/galley.png",
     steps: [
       {
@@ -877,10 +882,11 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     subtitleVi: "Phục hồi kinh tế tức thì sau đợt tập kích bằng Space → PgDn → `",
     difficulty: "intermediate",
     category: "reaction",
-    timestampRef: "06:08 – 07:07",
+    timestampRef: "06:08 – 07:07 (kết hợp Valdy.rkp)",
     scenarioVi:
       "Địch vừa rút khỏi bãi tài nguyên: bấm Space kiểm tra hiện trường, bấm PgDn thả toàn bộ dân đang trú ẩn quay lại việc cũ, rồi bấm ` gọi nốt dân còn nhàn rỗi.",
-    proTipVi: "PgDn nằm ngay góc phải cụm điều hướng ngang trên bàn phím full-size / TKL, cực dễ với tay phải hoặc ngón cái khi rảnh.",
+    proTipVi:
+      "Sau đợt tập kích: bấm Space kiểm tra hiện trường, bấm PgDn trả toàn bộ dân trú ẩn về bãi tài nguyên cũ, rồi bấm ` nhảy tới con dân nhàn rỗi còn sót.",
     heroIcon: "/assets/aoe4/units/villager.png",
     steps: [
       {
@@ -917,11 +923,11 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     subtitleVi: "Mở bảng phụ Công thành bằng phím Y sau khi nghiên cứu Kỹ thuật công thành",
     difficulty: "intermediate",
     category: "micro",
-    timestampRef: "Kỹ thuật Grid thực chiến",
+    timestampRef: "Thực chiến AOE4",
     scenarioVi:
       "Đang áp sát căn cứ địch ở Thời phong kiến (II) sau khi đã nghiên cứu Kỹ thuật công thành (E tại Lò rèn): chọn bộ binh cận chiến (1), mở bảng phụ Công thành (Y), rồi bấm Q đặt ngay Trục phá phá Tiền đồn & Nhà chính!",
     proTipVi:
-      "Phím Y (access_secondary_ui_panel) mở bảng Công thành thực địa cho bộ binh mọi nền văn minh — Mông Cổ/Abbasid thậm chí dựng được cả Máy phóng lao (W) và Máy bắn đá (S/Z) ngay tại mặt trận!",
+      "Phím Y mở bảng phụ Công thành thực địa cho bộ binh (sau khi nâng cấp Kỹ thuật công thành) — Mông Cổ & Abbasid còn dựng được cả Máy phóng lao và Máy bắn đá ngay tại mặt trận.",
     heroIcon: "/assets/aoe4/units/battering-ram.png",
     steps: [
       {
@@ -959,11 +965,11 @@ export const VALDEMAR_COMBO_LESSONS: ComboLessonSpec[] = [
     subtitleVi: "Chuyển nhanh sang tab công nghệ Xưởng công thành không cần chuột",
     difficulty: "pro",
     category: "macro",
-    timestampRef: "Kỹ thuật Grid thực chiến",
+    timestampRef: "Thực chiến AOE4",
     scenarioVi:
       "Bước vào Thời đế quốc (IV) khi công thành quyết định cục diện: chọn tất cả Xưởng vũ khí công thành (9), bấm Y mở bảng nâng cấp công thành, rồi bấm Q nghiên cứu Lẫy cửa sập cuốn được!",
     proTipVi:
-      "Cả Xưởng công thành (9 → Y) lẫn Bến tàu (Y) đều giấu toàn bộ công nghệ nâng cấp trong bảng lệnh phụ (Y) — nhớ nhịp 9 → Y → Q/W/E/R giúp bạn nâng cấp cực nhanh giữa giao tranh!",
+      "Xưởng công thành (9 → Y) và Bến tàu đều đặt công nghệ nâng cấp trong bảng lệnh phụ (Y) — bấm 9 → Y → Q/W/E/R để nâng cấp công thành nhanh giữa trận.",
     heroIcon: "/assets/aoe4/technologies/roller-shutter-triggers.png",
     steps: [
       {

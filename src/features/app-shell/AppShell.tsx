@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -13,6 +14,8 @@ import {
 import { Button } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  Activity01Icon,
+  ArrowLeft01Icon,
   ArrowShrinkIcon,
   BookOpen01Icon,
   Download01Icon,
@@ -174,8 +177,23 @@ function FullscreenExitButton() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const lastNonInspectPathRef = useRef<string>("/");
+
+  const isInspectPage = pathname.startsWith("/inspect");
+
+  useEffect(() => {
+    if (!pathname.startsWith("/inspect")) {
+      lastNonInspectPathRef.current = pathname;
+    }
+  }, [pathname]);
+
+  const handleExitInspect = useCallback(() => {
+    const target = lastNonInspectPathRef.current;
+    router.push(target && !target.startsWith("/inspect") ? target : "/");
+  }, [router]);
 
   const { activeProfile } = useProfile();
   const { preferences, updatePreferences } = usePreferences();
@@ -290,7 +308,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           {/* Right: Compact Utility Icons with Tooltips */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <FullscreenExitButton />
 
             {!pwa.isOnline && (
@@ -299,6 +317,37 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <HugeiconsIcon icon={WifiOff01Icon} size={13} />
                   <span className="hidden lg:inline">Offline</span>
                 </span>
+              </AppTooltip>
+            )}
+
+            {isInspectPage ? (
+              <AppTooltip content="Thoát chế độ Kiểm tra phím và quay lại luyện tập">
+                <button
+                  type="button"
+                  onClick={handleExitInspect}
+                  aria-label="Thoát kiểm tra phím"
+                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400/70 bg-amber-500/15 text-xs font-bold leading-none text-amber-700 transition-colors hover:bg-amber-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-300 sm:w-auto sm:px-2.5"
+                >
+                  <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={2.3} />
+                  <span className="hidden sm:inline">Thoát kiểm tra</span>
+                </button>
+              </AppTooltip>
+            ) : (
+              <AppTooltip content="Bấm bất kỳ phím hoặc combo nào để xem chức năng ngay">
+                <Link
+                  href="/inspect"
+                  aria-label="Kiểm tra phím trực tiếp"
+                  className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/75 text-xs font-semibold text-muted transition-colors hover:border-amber-400/60 hover:bg-amber-500/10 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent md:w-auto md:px-2 xl:px-2.5"
+                >
+                  <HugeiconsIcon
+                    icon={Activity01Icon}
+                    size={15}
+                    strokeWidth={2.1}
+                    className="text-amber-500"
+                  />
+                  <span className="hidden md:inline xl:hidden">Kiểm tra</span>
+                  <span className="hidden xl:inline">Kiểm tra phím</span>
+                </Link>
               </AppTooltip>
             )}
 

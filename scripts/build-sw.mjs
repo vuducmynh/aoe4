@@ -30,7 +30,7 @@ async function main() {
   const rev = versionInfo.buildHash;
 
   // Precache all core App Router HTML routes under current build revision
-  const appRoutes = ["/", "/learn", "/combo", "/grid"];
+  const appRoutes = ["/", "/learn", "/combo", "/grid", "/inspect"];
   for (const route of appRoutes) {
     additionalEntries.push({ url: route, revision: rev });
   }
