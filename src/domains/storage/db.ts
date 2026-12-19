@@ -3,6 +3,21 @@ import type { CommandMastery, HintLevel } from "@/domains/practice";
 
 export const VALDY_DEFAULT_PROFILE_ID = "valdy-default";
 export const LEGACY_CUSTOM_PROFILE_ID = "active-custom";
+export const CURRENT_VALDY_DEFAULTS_VERSION = 2;
+
+/**
+ * Commands promoted from default-excluded to default-included in Valdy v2
+ * (leaving only Shift+4 excluded by default among the 48 Valdy commands).
+ */
+const VALDY_V2_PROMOTED_COMMANDS = new Set([
+  "select_all",
+  "pick_next_idle_military",
+  "toggle_team_colours",
+  "hkgroup_remove_all",
+  "focus_selected",
+]);
+
+export type ComboFlowMode = "repeat" | "sequential" | "shuffle";
 
 export interface StoredCustomProfile {
   /** Unique profile id (e.g. "custom-..." or legacy migrated "active-custom") */
@@ -29,6 +44,12 @@ export interface UserPreferences {
   excludedCommandsByProfile: Record<string, string[] | null>;
   fullscreenTipDismissed: boolean;
   autoFullscreenOnPractice: boolean;
+  /** Combo practice progression mode: repeat current, sequential next, or shuffle */
+  comboFlowMode: ComboFlowMode;
+  /** When true, combo practice auto-repeats/advances; when false, waits for user to pick Repeat or Next */
+  comboAutoAdvance: boolean;
+  /** Tracks one-time non-destructive Valdy default-command migrations */
+  valdyDefaultsVersion: number;
   updatedAt: string;
 }
 
@@ -62,6 +83,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   excludedCommandsByProfile: {},
   fullscreenTipDismissed: false,
   autoFullscreenOnPractice: false,
+  comboFlowMode: "sequential",
+  comboAutoAdvance: true,
+  valdyDefaultsVersion: CURRENT_VALDY_DEFAULTS_VERSION,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -126,6 +150,10 @@ export function createCustomProfileId(): string {
   return `custom-${Date.now().toString(36)}-${rand}`;
 }
 
+function isValidComboFlowMode(val: unknown): val is ComboFlowMode {
+  return val === "repeat" || val === "sequential" || val === "shuffle";
+}
+
 export function mergePreferencesWithDefaults(
   saved?: Partial<UserPreferences> | null
 ): UserPreferences {
@@ -135,6 +163,26 @@ export function mergePreferencesWithDefaults(
     saved.activeProfileId.trim().length > 0
       ? saved.activeProfileId.trim()
       : DEFAULT_PREFERENCES.activeProfileId;
+
+  const savedVersion =
+    typeof saved.valdyDefaultsVersion === "number"
+      ? saved.valdyDefaultsVersion
+      : 1;
+
+  // One-time non-destructive migration for users who previously saved Valdy exclusions
+  // before End / , / PgUp / Ctrl+Bksp / M4 were promoted to default-included (v2).
+  let resolvedExcludedCommands =
+    saved.excludedCommands === undefined
+      ? DEFAULT_PREFERENCES.excludedCommands
+      : saved.excludedCommands;
+  if (
+    savedVersion < CURRENT_VALDY_DEFAULTS_VERSION &&
+    Array.isArray(resolvedExcludedCommands)
+  ) {
+    resolvedExcludedCommands = resolvedExcludedCommands.filter(
+      (cmd) => !VALDY_V2_PROMOTED_COMMANDS.has(cmd)
+    );
+  }
 
   return {
     ...DEFAULT_PREFERENCES,
@@ -153,10 +201,7 @@ export function mergePreferencesWithDefaults(
     checkedSettingsIds: Array.isArray(saved.checkedSettingsIds)
       ? saved.checkedSettingsIds
       : DEFAULT_PREFERENCES.checkedSettingsIds,
-    excludedCommands:
-      saved.excludedCommands === undefined
-        ? DEFAULT_PREFERENCES.excludedCommands
-        : saved.excludedCommands,
+    excludedCommands: resolvedExcludedCommands,
     activeProfileId,
     excludedCommandsByProfile: sanitizeExcludedByProfile(
       saved.excludedCommandsByProfile
@@ -169,6 +214,14 @@ export function mergePreferencesWithDefaults(
       typeof saved.autoFullscreenOnPractice === "boolean"
         ? saved.autoFullscreenOnPractice
         : DEFAULT_PREFERENCES.autoFullscreenOnPractice,
+    comboFlowMode: isValidComboFlowMode(saved.comboFlowMode)
+      ? saved.comboFlowMode
+      : DEFAULT_PREFERENCES.comboFlowMode,
+    comboAutoAdvance:
+      typeof saved.comboAutoAdvance === "boolean"
+        ? saved.comboAutoAdvance
+        : DEFAULT_PREFERENCES.comboAutoAdvance,
+    valdyDefaultsVersion: Math.max(savedVersion, CURRENT_VALDY_DEFAULTS_VERSION),
     updatedAt: saved.updatedAt ?? DEFAULT_PREFERENCES.updatedAt,
   };
 }
@@ -393,6 +446,18 @@ export async function loadPreferences(): Promise<UserPreferences> {
         }
       } catch {
         // Ignore profile lookup errors
+      }
+    }
+
+    const needsV2Persist =
+      saved &&
+      (typeof saved.valdyDefaultsVersion !== "number" ||
+        saved.valdyDefaultsVersion < CURRENT_VALDY_DEFAULTS_VERSION);
+    if (needsV2Persist) {
+      try {
+        await db.put("preferences", resolved);
+      } catch {
+        // Ignore storage write errors on read
       }
     }
 

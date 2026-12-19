@@ -13,7 +13,7 @@ export const HOTKEY_CATEGORY_GROUPS: HotkeyCategoryGroup[] = [
   {
     id: "army-select",
     titleVi: "Chọn Quân & Bộ ba Cột trái Ctrl",
-    subtitleVi: "Phím 1–4, Ctrl+Q/A/Z, Caps Lock, Mouse 5",
+    subtitleVi: "Phím 1–4, Ctrl+Q/A/Z, Caps Lock, Mouse 5, Phẩy (,), End",
     valdemarPrincipleVi:
       "Từ phím 5 sang TRÁI là quân sự (1 Cận chiến, 2 Tầm xa, 3 Công thành, 4 Kỵ binh). Cột trái ngón út giữ Ctrl thẳng hàng: Ctrl+Q (Hải quân), Ctrl+A (Toàn quân), Ctrl+Z (Quân nhàn rỗi). Caps Lock gọi Thầy tu, Mouse 5 gọi Lính do thám.",
     accent: "sky",
@@ -49,7 +49,7 @@ export const HOTKEY_CATEGORY_GROUPS: HotkeyCategoryGroup[] = [
   {
     id: "queue-reaction",
     titleVi: "Ngón Cái: Cảnh Báo, Hủy Hàng Đợi & Tab",
-    subtitleVi: "Space, B, N, Tab, Ctrl+Tab, M",
+    subtitleVi: "Space, B, N, Tab, Ctrl+Tab, M, Mouse 4, PgUp",
     valdemarPrincipleVi:
       "Ngón cái đặt trên Space (nhảy tới báo động bị đánh), đầu ngón cái chạm ngay B (hủy 1 mục cuối) rồi lướt sang N (hủy sạch hàng đợi). Tab/Ctrl+Tab xoay vòng loại quân & nhà.",
     accent: "rose",
@@ -58,7 +58,7 @@ export const HOTKEY_CATEGORY_GROUPS: HotkeyCategoryGroup[] = [
   {
     id: "control-groups",
     titleVi: "Nhóm Điều Khiển, Đảo Góc Máy & Proxy Base",
-    subtitleVi: "Ctrl+1, Shift+1, 1 ×2, 3 ×2, Ctrl+6",
+    subtitleVi: "Ctrl+1, Shift+1, 1 ×2, 3 ×2, Ctrl+6, Ctrl+Bksp",
     valdemarPrincipleVi:
       "Bấm đúp nhóm (1 ×2, 3 ×2) kết hợp 5 ×2 để Đảo góc máy (Unit Cycling) siêu nhanh không cần nhìn minimap. Ctrl+6 ghi đè Proxy Nhà lính, click đất trống + Ctrl+6 để gỡ!",
     accent: "gold",

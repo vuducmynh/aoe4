@@ -18,8 +18,13 @@ import {
   CheckmarkCircle02Icon,
   FireIcon,
   FlashIcon,
+  PauseIcon,
+  PlayIcon,
   RefreshIcon,
+  RepeatOne01Icon,
+  ShuffleIcon,
   SlidersHorizontalIcon,
+  StepForwardIcon,
   TrophyIcon,
 } from "@hugeicons/core-free-icons";
 import {
@@ -33,6 +38,7 @@ import {
   type InputSnapshot,
 } from "@/domains/practice";
 import type { NormalizedKeyCombo } from "@/domains/rkp";
+import type { ComboFlowMode } from "@/domains/storage";
 import {
   useMastery,
   useMasteryActions,
@@ -65,8 +71,6 @@ import { playPracticeSound } from "@/shared/ui/SoundEngine";
 import { ViewSuspense } from "@/shared/ui/ViewSuspense";
 import { cn } from "@/shared/utils/cn";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
-
-type ComboMode = "single" | "mix-all";
 
 type ComboRunStatus = "running" | "awaiting-double-tap" | "wrong" | "completed";
 
@@ -110,7 +114,7 @@ function ComboPracticeInner() {
 
   const device = useDeviceProfile();
   const { resolvedCombos } = useProfile();
-  const { preferences, setHintLevel } = usePreferences();
+  const { preferences, setHintLevel, updatePreferences } = usePreferences();
   const masteryMap = useMastery();
   const { recordAttempt } = useMasteryActions();
 
@@ -128,9 +132,20 @@ function ComboPracticeInner() {
     [initialId, resolvedCombos]
   );
 
-  const [mode, setMode] = useState<ComboMode>(
-    initialMode === "mix" ? "mix-all" : "single"
+  // URL `?mode=mix` / `?mode=repeat` / `?mode=next` acts as an initial override until the user picks a mode explicitly
+  const [urlModeOverride, setUrlModeOverride] = useState<ComboFlowMode | null>(
+    () => {
+      if (initialMode === "mix" || initialMode === "shuffle") return "shuffle";
+      if (initialMode === "repeat" || initialMode === "single") return "repeat";
+      if (initialMode === "next" || initialMode === "sequential") {
+        return "sequential";
+      }
+      return null;
+    }
   );
+  const flowMode: ComboFlowMode = urlModeOverride ?? preferences.comboFlowMode;
+  const autoAdvance: boolean = preferences.comboAutoAdvance;
+
   const [prevInitialId, setPrevInitialId] = useState<string | null>(initialId);
   const [selectedComboId, setSelectedComboId] = useState<string>(() =>
     initialId && playableCombos.some((c) => c.id === initialId)
@@ -191,15 +206,17 @@ function ComboPracticeInner() {
   const transitioningRef = useRef<boolean>(false);
 
   // Live refs read inside async timeouts (synced in useLayoutEffect — 0 render-phase ref writes)
-  const modeRef = useRef<ComboMode>(mode);
+  const flowModeRef = useRef<ComboFlowMode>(flowMode);
+  const autoAdvanceRef = useRef<boolean>(autoAdvance);
   const playableCombosRef = useRef<ResolvedComboLesson[]>(playableCombos);
   const activeComboIdRef = useRef<string | undefined>(activeCombo?.id);
 
   useLayoutEffect(() => {
-    modeRef.current = mode;
+    flowModeRef.current = flowMode;
+    autoAdvanceRef.current = autoAdvance;
     playableCombosRef.current = playableCombos;
     activeComboIdRef.current = activeCombo?.id;
-  }, [activeCombo?.id, mode, playableCombos]);
+  }, [activeCombo?.id, autoAdvance, flowMode, playableCombos]);
 
   const clearTimers = useCallback(() => {
     if (nextTimerRef.current !== null) {
@@ -259,22 +276,53 @@ function ComboPracticeInner() {
     [clearTimers]
   );
 
-  const advanceNextCombo = useCallback(() => {
+  const pickSequentialNextId = useCallback(
+    (delta: number): string | null => {
+      const list = playableCombosRef.current;
+      if (list.length === 0) return null;
+      const currentId = activeComboIdRef.current;
+      const idx = list.findIndex((c) => c.id === currentId);
+      const safeIdx = idx >= 0 ? idx : 0;
+      return list[(safeIdx + delta + list.length) % list.length]?.id ?? list[0].id;
+    },
+    []
+  );
+
+  const pickShuffleNextId = useCallback((): string | null => {
     const list = playableCombosRef.current;
-    if (list.length === 0) return;
+    if (list.length === 0) return null;
     const currentId = activeComboIdRef.current;
-    if (modeRef.current === "single" && currentId) {
-      const stillPlayable = list.some((c) => c.id === currentId);
-      startCombo(stillPlayable ? currentId : list[0].id);
-      return;
-    }
     const others = list.filter((c) => c.id !== currentId);
-    const next =
+    const chosen =
       others.length > 0
         ? others[Math.floor(Math.random() * others.length)]
         : list[0];
-    startCombo(next.id);
+    return chosen.id;
+  }, []);
+
+  const replayCurrentCombo = useCallback(() => {
+    const list = playableCombosRef.current;
+    if (list.length === 0) return;
+    const currentId = activeComboIdRef.current;
+    const stillPlayable = Boolean(currentId && list.some((c) => c.id === currentId));
+    startCombo(stillPlayable && currentId ? currentId : list[0].id);
   }, [startCombo]);
+
+  const goToNextCombo = useCallback(() => {
+    const nextId =
+      flowModeRef.current === "shuffle"
+        ? pickShuffleNextId()
+        : pickSequentialNextId(1);
+    if (nextId) startCombo(nextId);
+  }, [pickSequentialNextId, pickShuffleNextId, startCombo]);
+
+  const advanceByFlowMode = useCallback(() => {
+    if (flowModeRef.current === "repeat") {
+      replayCurrentCombo();
+      return;
+    }
+    goToNextCombo();
+  }, [goToNextCombo, replayCurrentCombo]);
 
   // Cancel any pending timers/refs whenever activeComboKey changes (profile swap, combo change, unmount)
   useEffect(() => {
@@ -368,14 +416,19 @@ function ComboPracticeInner() {
           if (clean) {
             setCleanStreak((s) => s + 1);
           }
-          transitioningRef.current = true;
           void recordAttempt(`combo:${activeCombo.id}`, clean, totalMs);
 
-          nextTimerRef.current = window.setTimeout(() => {
-            nextTimerRef.current = null;
+          if (autoAdvanceRef.current) {
+            transitioningRef.current = true;
+            const delayMs = flowModeRef.current === "repeat" ? 950 : 1300;
+            nextTimerRef.current = window.setTimeout(() => {
+              nextTimerRef.current = null;
+              transitioningRef.current = false;
+              advanceByFlowMode();
+            }, delayMs);
+          } else {
             transitioningRef.current = false;
-            advanceNextCombo();
-          }, 1050);
+          }
         } else {
           playPracticeSound("step", preferences.soundEnabled, stepIdx);
           setRunState({
@@ -410,7 +463,7 @@ function ComboPracticeInner() {
     [
       activeCombo,
       activeComboKey,
-      advanceNextCombo,
+      advanceByFlowMode,
       currentStep,
       effectiveRun,
       personalBestMs,
@@ -424,20 +477,35 @@ function ComboPracticeInner() {
 
   const stepComboBy = useCallback(
     (delta: number) => {
-      const list = playableCombosRef.current;
-      if (!activeCombo || list.length === 0) return;
-      const idx = list.findIndex((c) => c.id === activeCombo.id);
-      const next = list[(idx + delta + list.length) % list.length];
-      if (next) {
+      if (delta > 0 && flowModeRef.current === "shuffle") {
+        const nextId = pickShuffleNextId();
+        if (nextId) {
+          playPracticeSound("skip", preferences.soundEnabled);
+          startCombo(nextId);
+        }
+        return;
+      }
+      const nextId = pickSequentialNextId(delta);
+      if (nextId) {
         playPracticeSound("skip", preferences.soundEnabled);
-        startCombo(next.id);
+        startCombo(nextId);
       }
     },
-    [activeCombo, preferences.soundEnabled, startCombo]
+    [
+      pickSequentialNextId,
+      pickShuffleNextId,
+      preferences.soundEnabled,
+      startCombo,
+    ]
   );
 
   const onArrowRight = useCallback(() => stepComboBy(1), [stepComboBy]);
   const onArrowLeft = useCallback(() => stepComboBy(-1), [stepComboBy]);
+  const onEnterAfterComplete = useCallback(() => {
+    if (status === "completed") {
+      replayCurrentCombo();
+    }
+  }, [replayCurrentCombo, status]);
 
   const { stickyModifiers, clearStickyModifiers, handleVirtualKeyClick } =
     usePracticeInput({
@@ -451,25 +519,40 @@ function ComboPracticeInner() {
       onInput: handleInput,
       onArrowRight,
       onArrowLeft,
+      onEnter: status === "completed" ? onEnterAfterComplete : undefined,
     });
 
   useLayoutEffect(() => {
     clearStickyFnRef.current = clearStickyModifiers;
   }, [clearStickyModifiers]);
 
-  const handleModeSwitch = useCallback(
-    (nextMode: ComboMode) => {
-      setMode(nextMode);
-      modeRef.current = nextMode;
-      // If switching mode while sitting on a completed transition, advance immediately with the new mode
+  const handleFlowModeSwitch = useCallback(
+    (nextMode: ComboFlowMode) => {
+      setUrlModeOverride(null);
+      flowModeRef.current = nextMode;
+      void updatePreferences({ comboFlowMode: nextMode });
+      // If user switches flow mode while sitting on a completed combo in Auto mode, apply immediately
       if (nextTimerRef.current !== null) {
         clearTimers();
         transitioningRef.current = false;
-        advanceNextCombo();
+        advanceByFlowMode();
       }
     },
-    [advanceNextCombo, clearTimers]
+    [advanceByFlowMode, clearTimers, updatePreferences]
   );
+
+  const handleToggleAutoAdvance = useCallback(() => {
+    const nextAuto = !autoAdvanceRef.current;
+    autoAdvanceRef.current = nextAuto;
+    void updatePreferences({ comboAutoAdvance: nextAuto });
+    if (!nextAuto && nextTimerRef.current !== null) {
+      // Switching to manual "Chờ bấm" mid-countdown immediately pauses on the completed combo
+      clearTimers();
+      transitioningRef.current = false;
+    } else if (nextAuto && status === "completed" && nextTimerRef.current === null) {
+      advanceByFlowMode();
+    }
+  }, [advanceByFlowMode, clearTimers, status, updatePreferences]);
 
   const revealAllSteps = status === "wrong" || status === "completed";
 
@@ -555,49 +638,107 @@ function ComboPracticeInner() {
                 ariaLabel="Chọn bài Combo"
                 value={activeCombo.id}
                 options={comboOptions}
-                onChange={(id) => {
-                  setMode("single");
-                  modeRef.current = "single";
-                  startCombo(id);
-                }}
+                onChange={(id) => startCombo(id)}
                 searchable
                 searchPlaceholder="Tìm combo (proxy, delhi, 2tc, relic...)"
                 highlight
-                className="max-w-[210px] sm:max-w-[230px]"
+                className="max-w-[200px] sm:max-w-[220px]"
               />
             )}
 
-            <AppTooltip
-              content={`Lặp liên tục 1 bài để đóng đinh cơ bắp, hoặc trộn ngẫu nhiên ${playableCombos.length} combo`}
+            <div
+              role="group"
+              aria-label="Luồng chuyển combo"
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-border bg-background/75 p-0.5"
             >
-              <div className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-border bg-background/75 p-0.5">
+              <AppTooltip
+                content="Lặp lại liên tục combo hiện tại để đóng đinh trí nhớ cơ bắp"
+                triggerClassName="inline-flex h-full"
+              >
                 <button
                   type="button"
-                  aria-pressed={mode === "single"}
-                  onClick={() => handleModeSwitch("single")}
+                  aria-pressed={flowMode === "repeat"}
+                  onClick={() => handleFlowModeSwitch("repeat")}
                   className={cn(
-                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                    mode === "single"
+                    "touch-key inline-flex h-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    flowMode === "repeat"
                       ? "bg-surface-tertiary text-foreground"
                       : "text-muted hover:text-foreground"
                   )}
                 >
-                  Lặp 1 bài
+                  <HugeiconsIcon icon={RepeatOne01Icon} size={13} strokeWidth={2.2} />
+                  <span>Lặp lại</span>
                 </button>
+              </AppTooltip>
+
+              <AppTooltip
+                content="Tiếp tục lần lượt sang combo kế tiếp sau khi hoàn thành"
+                triggerClassName="inline-flex h-full"
+              >
                 <button
                   type="button"
-                  aria-pressed={mode === "mix-all"}
-                  onClick={() => handleModeSwitch("mix-all")}
+                  aria-pressed={flowMode === "sequential"}
+                  onClick={() => handleFlowModeSwitch("sequential")}
                   className={cn(
-                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                    mode === "mix-all"
+                    "touch-key inline-flex h-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    flowMode === "sequential"
                       ? "bg-surface-tertiary text-foreground"
                       : "text-muted hover:text-foreground"
                   )}
                 >
-                  Trộn {playableCombos.length}
+                  <HugeiconsIcon icon={StepForwardIcon} size={13} strokeWidth={2.2} />
+                  <span>Tiếp tục</span>
                 </button>
-              </div>
+              </AppTooltip>
+
+              <AppTooltip
+                content={`Trộn ngẫu nhiên ${playableCombos.length} combo sau mỗi lượt`}
+                triggerClassName="inline-flex h-full"
+              >
+                <button
+                  type="button"
+                  aria-pressed={flowMode === "shuffle"}
+                  onClick={() => handleFlowModeSwitch("shuffle")}
+                  className={cn(
+                    "touch-key inline-flex h-full shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    flowMode === "shuffle"
+                      ? "bg-surface-tertiary text-foreground"
+                      : "text-muted hover:text-foreground"
+                  )}
+                >
+                  <HugeiconsIcon icon={ShuffleIcon} size={13} strokeWidth={2.2} />
+                  <span>Trộn</span>
+                </button>
+              </AppTooltip>
+            </div>
+
+            <AppTooltip
+              content={
+                autoAdvance
+                  ? "Tự động: tự lặp/chuyển ngay sau khi xong combo — bấm để chuyển sang Chờ bấm (tự chọn Lặp lại hay Tiếp tục)"
+                  : "Chờ bấm: dừng lại sau mỗi combo để bạn chủ động chọn Lặp lại (Enter) hoặc Tiếp tục (→) — bấm để bật lại Tự động"
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={!autoAdvance}
+                onClick={handleToggleAutoAdvance}
+                className={cn(
+                  "touch-key inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  autoAdvance
+                    ? "border-border bg-background/75 text-muted hover:text-foreground"
+                    : "border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                )}
+              >
+                <HugeiconsIcon
+                  icon={autoAdvance ? PlayIcon : PauseIcon}
+                  size={13}
+                  strokeWidth={2.2}
+                />
+                <span className="hidden sm:inline">
+                  {autoAdvance ? "Tự động" : "Chờ bấm"}
+                </span>
+              </button>
             </AppTooltip>
           </>
         }
@@ -759,16 +900,58 @@ function ComboPracticeInner() {
                 </>
               )}
               {status === "completed" && completedMs !== null && (
-                <div className="flex flex-wrap items-center justify-center gap-2 text-sm font-bold text-emerald-500">
-                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={19} />
-                  <span className="font-mono">
-                    {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
-                  </span>
-                  {isNewRecord && (
-                    <Chip size="sm" color="warning" variant="soft">
-                      <Chip.Label className="font-bold">Kỷ lục mới!</Chip.Label>
-                    </Chip>
-                  )}
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div className="flex items-center gap-1.5 text-sm font-bold text-emerald-500">
+                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} />
+                    <span className="font-mono">
+                      {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
+                    </span>
+                    {isNewRecord && (
+                      <Chip size="sm" color="warning" variant="soft">
+                        <Chip.Label className="font-bold">Kỷ lục mới!</Chip.Label>
+                      </Chip>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <AppTooltip content="Lặp lại ngay combo này (Enter)">
+                      <button
+                        type="button"
+                        onClick={replayCurrentCombo}
+                        className={cn(
+                          "touch-key inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                          flowMode === "repeat" || !autoAdvance
+                            ? "border-amber-400/60 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                            : "border-border bg-surface text-foreground hover:border-amber-400/60"
+                        )}
+                      >
+                        <HugeiconsIcon icon={RefreshIcon} size={13} strokeWidth={2.2} />
+                        <span>Lặp lại</span>
+                      </button>
+                    </AppTooltip>
+
+                    <AppTooltip
+                      content={
+                        flowMode === "shuffle"
+                          ? "Chuyển sang combo ngẫu nhiên tiếp theo (→)"
+                          : "Tiếp tục sang combo kế tiếp (→)"
+                      }
+                    >
+                      <button
+                        type="button"
+                        onClick={goToNextCombo}
+                        className={cn(
+                          "touch-key inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                          flowMode !== "repeat"
+                            ? "border-emerald-400/60 bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                            : "border-border bg-surface text-foreground hover:border-emerald-400/60"
+                        )}
+                      >
+                        <span>Tiếp tục</span>
+                        <HugeiconsIcon icon={ArrowRight01Icon} size={13} strokeWidth={2.4} />
+                      </button>
+                    </AppTooltip>
+                  </div>
                 </div>
               )}
             </>
@@ -877,8 +1060,6 @@ function ComboPracticeInner() {
                   aria-disabled={combo.hasUnboundStep || undefined}
                   onClick={() => {
                     if (combo.hasUnboundStep) return;
-                    setMode("single");
-                    modeRef.current = "single";
                     startCombo(combo.id);
                     window.scrollTo({ top: 0, behavior: "smooth" });
                   }}

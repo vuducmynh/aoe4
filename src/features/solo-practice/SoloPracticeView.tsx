@@ -175,7 +175,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
   );
   const [weakSnapshotIds, setWeakSnapshotIds] =
     useState<ReadonlySet<string> | null>(null);
-  const [sessionMode, setSessionMode] = useState<SessionMode>("sprint20");
+  const [sessionMode, setSessionMode] = useState<SessionMode>("endless");
   const [roundFinished, setRoundFinished] = useState(false);
   const [currentTargetId, setCurrentTargetId] = useState<string | null>(
     () => allActivePool[0]?.id ?? null
@@ -665,25 +665,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
 
             <div className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-background/75 p-0.5">
               <AppTooltip
-                content="Chế độ lượt 20 câu (có bảng tổng kết)"
-                triggerClassName="inline-flex h-full"
-              >
-                <button
-                  type="button"
-                  aria-pressed={sessionMode === "sprint20"}
-                  onClick={() => handleSwitchMode("sprint20")}
-                  className={cn(
-                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                    sessionMode === "sprint20"
-                      ? "bg-surface-tertiary text-foreground"
-                      : "text-muted hover:text-foreground"
-                  )}
-                >
-                  20 câu
-                </button>
-              </AppTooltip>
-              <AppTooltip
-                content="Luyện vô tận"
+                content="Luyện vô tận không giới hạn câu (mặc định)"
                 triggerClassName="inline-flex h-full"
               >
                 <button
@@ -703,6 +685,24 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                     size={15}
                     strokeWidth={2.2}
                   />
+                </button>
+              </AppTooltip>
+              <AppTooltip
+                content="Chế độ lượt 20 câu (có bảng tổng kết cuối lượt)"
+                triggerClassName="inline-flex h-full"
+              >
+                <button
+                  type="button"
+                  aria-pressed={sessionMode === "sprint20"}
+                  onClick={() => handleSwitchMode("sprint20")}
+                  className={cn(
+                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    sessionMode === "sprint20"
+                      ? "bg-surface-tertiary text-foreground"
+                      : "text-muted hover:text-foreground"
+                  )}
+                >
+                  20 câu
                 </button>
               </AppTooltip>
             </div>

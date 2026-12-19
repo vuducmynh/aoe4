@@ -2143,10 +2143,49 @@ describe("Hardened RKP Parser, Key Normalizer, Compatibility & Multi-Profile Sto
     assert.equal(overlay["Digit5"], undefined);
   });
 
+  it("enables 47/48 Valdy commands by default (excluding only Shift+4) and migrates v1 prefs cleanly", () => {
+    const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+    const visible = Object.entries(profile.commandMap)
+      .filter(([cmdId, b]) => b.primary && !isSystemNoiseCommand(cmdId, b.group))
+      .map(([cmdId]) => COMMANDS_CATALOG[cmdId]);
+
+    assert.equal(visible.length, 48);
+    const defaultOff = visible.filter((m) => !m || !m.defaultIncluded);
+    assert.equal(defaultOff.length, 1);
+    assert.equal(defaultOff[0]?.command, "hkgroup_add4");
+
+    // Verify all 5 promoted keys are defaultIncluded=true and belong to active categories
+    for (const cmd of [
+      "select_all",
+      "pick_next_idle_military",
+      "toggle_team_colours",
+      "hkgroup_remove_all",
+      "focus_selected",
+    ]) {
+      const meta = COMMANDS_CATALOG[cmd];
+      assert.ok(meta, `Expected catalog entry for ${cmd}`);
+      assert.equal(meta.defaultIncluded, true, `Expected ${cmd} enabled by default`);
+      assert.notEqual(meta.category, "utility-excluded");
+    }
+
+    // One-time v1 -> v2 migration removes ONLY the 5 promoted commands, preserving other manual exclusions
+    const migratedFromV1 = mergePreferencesWithDefaults({
+      id: "prefs",
+      excludedCommands: ["select_all", "focus_selected", "hkgroup_add4", "ping_attack"],
+    });
+    assert.equal(migratedFromV1.valdyDefaultsVersion, 2);
+    assert.deepEqual(migratedFromV1.excludedCommands, ["hkgroup_add4", "ping_attack"]);
+    assert.equal(migratedFromV1.comboFlowMode, "sequential");
+    assert.equal(migratedFromV1.comboAutoAdvance, true);
+  });
+
   it("merges multi-profile preference defaults and isolates per-profile exclusions safely", () => {
     const merged = mergePreferencesWithDefaults({
       id: "prefs",
+      valdyDefaultsVersion: 2,
       excludedCommands: ["select_all", "ping_attack"],
+      comboFlowMode: "repeat",
+      comboAutoAdvance: false,
       activeProfileId: "custom-abc",
       excludedCommandsByProfile: {
         "custom-abc": ["pick_next_keep"],
@@ -2155,6 +2194,8 @@ describe("Hardened RKP Parser, Key Normalizer, Compatibility & Multi-Profile Sto
     });
 
     assert.equal(merged.activeProfileId, "custom-abc");
+    assert.equal(merged.comboFlowMode, "repeat");
+    assert.equal(merged.comboAutoAdvance, false);
     assert.deepEqual(merged.excludedCommands, ["select_all", "ping_attack"]);
     assert.deepEqual(merged.excludedCommandsByProfile, {
       "custom-abc": ["pick_next_keep"],

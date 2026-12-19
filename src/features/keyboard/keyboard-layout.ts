@@ -65,7 +65,7 @@ export const MAIN_KEYBOARD_ROWS: KeyboardKeySpec[][] = [
     { code: "Digit0", label: "0", width: 1, zone: "right-prod", valdemarHint: "Chợ" },
     { code: "Minus", label: "-", width: 1, zone: "neutral" },
     { code: "Equal", label: "=", width: 1, zone: "neutral" },
-    { code: "Backspace", label: "Back", width: 2, zone: "neutral" },
+    { code: "Backspace", label: "Back", width: 2, zone: "neutral", valdemarHint: "Gỡ nhóm", valdemarCtrl: true },
   ],
   // Row 2: QWERTY (total = 15u)
   [
@@ -110,7 +110,7 @@ export const MAIN_KEYBOARD_ROWS: KeyboardKeySpec[][] = [
     { code: "KeyB", label: "B", width: 1, zone: "thumb-utility", valdemarHint: "Hủy 1" },
     { code: "KeyN", label: "N", width: 1, zone: "thumb-utility", valdemarHint: "Hủy hết" },
     { code: "KeyM", label: "M", width: 1, zone: "thumb-utility", valdemarHint: "Minimap" },
-    { code: "Comma", label: ",", width: 1, zone: "neutral" },
+    { code: "Comma", label: ",", width: 1, zone: "thumb-utility", valdemarHint: "Lính rỗi" },
     { code: "Period", label: ".", width: 1, zone: "neutral" },
     { code: "Slash", label: "/", width: 1, zone: "neutral" },
     { code: "ShiftRight", label: "Shift", width: 2.75, zone: "neutral" },
@@ -146,11 +146,11 @@ export const NAV_CLUSTER_ROWS: KeyboardKeySpec[][] = [
   [
     { code: "Insert", label: "Ins", zone: "neutral" },
     { code: "Home", label: "Home", zone: "neutral" },
-    { code: "PageUp", label: "PgUp", zone: "neutral" },
+    { code: "PageUp", label: "PgUp", zone: "thumb-utility", valdemarHint: "Màu đội" },
   ],
   [
     { code: "Delete", label: "Del", zone: "neutral" },
-    { code: "End", label: "End", zone: "neutral" },
+    { code: "End", label: "End", zone: "thumb-utility", valdemarHint: "Tất cả" },
     { code: "PageDown", label: "PgDn", zone: "thumb-utility", valdemarHint: "Trả dân" },
   ],
   [

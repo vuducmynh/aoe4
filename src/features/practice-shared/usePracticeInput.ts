@@ -204,6 +204,12 @@ export function usePracticeInput(
       optionsRef.current.onInput(snap);
     };
 
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+
     const onAuxClick = (e: MouseEvent) => {
       if (e.button === 1 || e.button === 3 || e.button === 4) {
         e.preventDefault();
@@ -216,6 +222,7 @@ export function usePracticeInput(
     document.addEventListener("visibilitychange", onVisibilityChange);
     if (captureMouse) {
       window.addEventListener("mousedown", onMouseDown, { capture: true });
+      window.addEventListener("mouseup", onMouseUp, { capture: true });
       window.addEventListener("auxclick", onAuxClick, { capture: true });
     }
 
@@ -227,6 +234,7 @@ export function usePracticeInput(
       document.removeEventListener("visibilitychange", onVisibilityChange);
       if (captureMouse) {
         window.removeEventListener("mousedown", onMouseDown, { capture: true });
+        window.removeEventListener("mouseup", onMouseUp, { capture: true });
         window.removeEventListener("auxclick", onAuxClick, { capture: true });
       }
     };

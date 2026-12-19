@@ -89,7 +89,11 @@ const VALDEMAR_KEY_COMMAND_MAP: Readonly<
   KeyB: { commandId: "cancel_last_production_item", comboLabel: "B" },
   KeyN: { commandId: "cancel_all_production_items", comboLabel: "N" },
   KeyM: { commandId: "minimap_cycle_zoom_level", comboLabel: "M" },
+  Comma: { commandId: "pick_next_idle_military", comboLabel: "," },
   Space: { commandId: "focus_event_cue", comboLabel: "Space" },
+  Backspace: { commandId: "hkgroup_remove_all", comboLabel: "Ctrl+Bksp" },
+  PageUp: { commandId: "toggle_team_colours", comboLabel: "Page Up" },
+  End: { commandId: "select_all", comboLabel: "End" },
   PageDown: { commandId: "return_villagers_to_work", comboLabel: "Page Down" },
 };
 
@@ -915,16 +919,20 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       }
       if (code === "MouseX1") {
         const tip = showValdemarHints
-          ? "Mouse 4 (Nút hông dưới — Định tâm đơn vị)"
+          ? "Mouse 4 (Nút hông dưới — Căn giữa đơn vị đang chọn)"
           : "Mouse 4 (Nút hông dưới)";
         return {
           subHint: "Định tâm",
           tooltip: tip,
           ariaLabel: tip,
-          idleClassDesktop: "border-border bg-surface text-muted",
-          idleClassCompact: "border-border bg-surface text-muted",
-          compactTabletLabel: "M4",
-          compactPhoneLabel: "M4",
+          idleClassDesktop: showZoneColors
+            ? "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-200"
+            : "border-border bg-surface text-muted",
+          idleClassCompact: showZoneColors
+            ? "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+            : "border-border bg-surface text-muted",
+          compactTabletLabel: showValdemarHints ? "M4 (Định tâm)" : "M4",
+          compactPhoneLabel: showValdemarHints ? "M4 Định tâm" : "M4",
         };
       }
       return {
