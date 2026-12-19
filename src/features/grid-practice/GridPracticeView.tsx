@@ -18,7 +18,10 @@ import {
 } from "@/domains/aoe4";
 import {
   evaluatePracticeInput,
+  isSafeAppNavKey,
   pickNextAdaptiveItem,
+  preventBrowserDefaultForPractice,
+  shouldIgnorePracticeKeyEvent,
   snapshotFromKeyboardEvent,
   type InputSnapshot,
 } from "@/domains/practice";
@@ -75,10 +78,12 @@ function GridPracticeInner() {
   const [pressedCodes, setPressedCodes] = useState<Set<string>>(new Set());
   const [streak, setStreak] = useState(0);
   const [score, setScore] = useState({ ok: 0, total: 0 });
+  const [missCountOnCurrent, setMissCountOnCurrent] = useState(0);
 
   const startRef = useRef<number>(Date.now());
   const missedRef = useRef<boolean>(false);
   const timerRef = useRef<number | null>(null);
+  const transitioningRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (civParam && CIVILIZATIONS.some((c) => c.code === civParam)) {
@@ -176,6 +181,7 @@ function GridPracticeInner() {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      transitioningRef.current = false;
       const next = pickNextAdaptiveItem({
         pool,
         masteryMap,
@@ -186,6 +192,7 @@ function GridPracticeInner() {
       setStepIdx(0);
       setStatus("idle");
       setWrongInfo(null);
+      setMissCountOnCurrent(0);
       missedRef.current = false;
       startRef.current = Date.now();
     },
@@ -208,7 +215,14 @@ function GridPracticeInner() {
 
   const handleInput = useCallback(
     (snapshot: InputSnapshot) => {
-      if (!currentTarget || !currentStep || status === "correct") return;
+      if (
+        !currentTarget ||
+        !currentStep ||
+        transitioningRef.current ||
+        status === "correct"
+      ) {
+        return;
+      }
 
       const { result } = evaluatePracticeInput({
         input: snapshot,
@@ -220,27 +234,31 @@ function GridPracticeInner() {
 
       if (result.status === "correct") {
         setWrongInfo(null);
+        setMissCountOnCurrent(0);
         const isLast = stepIdx >= currentTarget.steps.length - 1;
         if (isLast) {
           const ms = Date.now() - startRef.current;
           playPracticeSound("correct", preferences.soundEnabled);
           setLastReactionMs(ms);
           setStatus("correct");
+          transitioningRef.current = true;
           if (!missedRef.current) {
             setStreak((s) => s + 1);
             setScore((prev) => ({ ok: prev.ok + 1, total: prev.total + 1 }));
             void recordAttempt(currentTarget.id, true, ms);
           }
           timerRef.current = window.setTimeout(() => {
+            transitioningRef.current = false;
             loadNext(currentTarget.id);
-          }, 480);
+          }, 460);
         } else {
-          playPracticeSound("step", preferences.soundEnabled);
+          playPracticeSound("step", preferences.soundEnabled, stepIdx);
           setStepIdx((i) => i + 1);
           setStatus("idle");
         }
       } else if (result.status === "wrong") {
         playPracticeSound("wrong", preferences.soundEnabled);
+        setMissCountOnCurrent((c) => c + 1);
         setWrongInfo({ label: result.pressedLabel, code: result.pressedCode });
         setStatus("wrong");
         if (!missedRef.current) {
@@ -263,17 +281,19 @@ function GridPracticeInner() {
   );
 
   useEffect(() => {
+    const expectedCombos = currentStep ? [currentStep.combo] : [];
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      if (shouldIgnorePracticeKeyEvent(e, expectedCombos)) return;
+
+      if (currentTarget && isSafeAppNavKey(e, expectedCombos, "ArrowRight")) {
+        e.preventDefault();
+        playPracticeSound("skip", preferences.soundEnabled);
+        loadNext(currentTarget.id);
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") return;
-      if (e.ctrlKey || e.altKey || /^F[1-6]$/.test(e.code) || e.code === "Tab") {
-        e.preventDefault();
-      }
+
+      preventBrowserDefaultForPractice(e, expectedCombos);
       if (e.repeat) return;
       setPressedCodes((prev) => new Set(prev).add(e.code));
       handleInput(snapshotFromKeyboardEvent(e));
@@ -285,13 +305,18 @@ function GridPracticeInner() {
         return next;
       });
     };
+    const onBlur = () => {
+      setPressedCodes(new Set());
+    };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     window.addEventListener("keyup", onKeyUp, { capture: true });
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("keyup", onKeyUp, { capture: true });
+      window.removeEventListener("blur", onBlur);
     };
-  }, [handleInput]);
+  }, [currentStep, currentTarget, handleInput, loadNext, preferences.soundEnabled]);
 
   const visibleContextSlots = useMemo(() => {
     const ctxId =
@@ -483,10 +508,13 @@ function GridPracticeInner() {
                 );
               })}
 
-              <AppTooltip content="Bỏ qua câu này">
+              <AppTooltip content="Bỏ qua câu này (→)">
                 <button
                   type="button"
-                  onClick={() => loadNext(currentTarget.id)}
+                  onClick={() => {
+                    playPracticeSound("skip", preferences.soundEnabled);
+                    loadNext(currentTarget.id);
+                  }}
                   aria-label="Bỏ qua"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)] cursor-pointer"
                 >
@@ -503,11 +531,22 @@ function GridPracticeInner() {
                 </span>
               )}
               {status === "wrong" && wrongInfo && currentStep && (
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500">
-                  <HugeiconsIcon icon={CancelCircleIcon} size={16} />
-                  Nhầm <code>{wrongInfo.label}</code> →{" "}
-                  <KeycapBadge combo={currentStep.combo} size="sm" tone="accent" />
-                </span>
+                <div className="flex flex-col items-center gap-1">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500">
+                    <HugeiconsIcon icon={CancelCircleIcon} size={16} />
+                    Nhầm <code>{wrongInfo.label}</code> →{" "}
+                    <KeycapBadge combo={currentStep.combo} size="sm" tone="accent" />
+                  </span>
+                  {missCountOnCurrent >= 2 && (
+                    <span className="text-[11px] text-amber-500">
+                      Click ô sáng vàng trên thẻ 3×5 hoặc nhấn{" "}
+                      <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
+                        →
+                      </kbd>{" "}
+                      để bỏ qua.
+                    </span>
+                  )}
+                </div>
               )}
             </div>
           </div>

@@ -26,7 +26,7 @@ interface SearchResultItem {
   kind: "hotkey" | "combo" | "civ";
   title: string;
   subtitle: string;
-  icon: string;
+  icon?: string;
   href: string;
   keyTokens?: string[];
   searchFields: string[];
@@ -67,7 +67,7 @@ export function QuickSearchModal({
         kind: "hotkey",
         title: meta.shortVi,
         subtitle: `${meta.nameVi} · ${meta.nameEn}`,
-        icon: meta.icon ?? "/assets/aoe4/buildings/town-center.png",
+        icon: meta.icon,
         href: `/learn?cmd=${encodeURIComponent(meta.command)}`,
         keyTokens: primary.tokens,
         searchFields: getCommandSearchFields(meta, primary.displayLabel),
@@ -129,6 +129,9 @@ export function QuickSearchModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tìm nhanh phím tắt"
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-[12vh] backdrop-blur-sm"
       onClick={onClose}
     >

@@ -17,6 +17,10 @@ const AOE4_LOCK_KEYS = [
   "KeyQ",
   "KeyZ",
   "Tab",
+  "Space",
+  "Backquote",
+  "PageUp",
+  "PageDown",
   "Escape",
   "F1",
   "F2",
@@ -24,6 +28,12 @@ const AOE4_LOCK_KEYS = [
   "F4",
   "F5",
   "F6",
+  "F7",
+  "F8",
+  "F9",
+  "F10",
+  "F11",
+  "F12",
 ];
 
 export function supportsKeyboardLock(): boolean {

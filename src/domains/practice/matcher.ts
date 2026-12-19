@@ -12,6 +12,21 @@ const PURE_MODIFIER_CODES = new Set([
   "MetaRight",
 ]);
 
+/** System / utility keys that should never trigger a false "wrong key" buzz unless explicitly bound. */
+const SYSTEM_NON_GAME_CODES = new Set([
+  "Escape",
+  "ContextMenu",
+  "PrintScreen",
+  "ScrollLock",
+  "NumLock",
+  "AudioVolumeUp",
+  "AudioVolumeDown",
+  "AudioVolumeMute",
+  "MediaPlayPause",
+  "MediaTrackNext",
+  "MediaTrackPrevious",
+]);
+
 export const DOUBLE_TAP_WINDOW_MS = 650;
 
 export interface DoubleTapState {
@@ -57,6 +72,15 @@ export function evaluatePracticeInput(params: {
 
   // Never penalize holding down standalone Ctrl / Shift / Alt / Meta
   if (!input.isMouse && PURE_MODIFIER_CODES.has(input.code)) {
+    return { result: { status: "ignore" }, nextDoubleTap: pendingDoubleTap };
+  }
+
+  // Ignore non-game system keys (Escape, PrintScreen, Volume, etc.) unless expected
+  if (
+    !input.isMouse &&
+    SYSTEM_NON_GAME_CODES.has(input.code) &&
+    !acceptedCombos.some((c) => !c.isMouse && c.code === input.code)
+  ) {
     return { result: { status: "ignore" }, nextDoubleTap: pendingDoubleTap };
   }
 

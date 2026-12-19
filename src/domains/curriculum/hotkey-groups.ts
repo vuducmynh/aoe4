@@ -35,7 +35,7 @@ export const HOTKEY_CATEGORY_GROUPS: HotkeyCategoryGroup[] = [
     valdemarPrincipleVi:
       "Kỹ năng đẳng cấp giúp cắt bỏ việc lia camera về nhà: gọi trực tiếp 1 dân theo đúng chữ cái đầu tiếng Anh (Food, Wood, Gold, Stone) rồi đặt nhà/Tiền đồn ngay tại mặt trận.",
     accent: "emerald",
-    iconPath: "/assets/aoe4/buildings/mill.png",
+    iconPath: "/assets/aoe4/resources/food.png",
   },
   {
     id: "macro-fkeys",

@@ -16,6 +16,10 @@ import {
 import type { ResolvedComboLesson } from "@/domains/curriculum";
 import {
   evaluatePracticeInput,
+  isSafeAppNavKey,
+  isUiOverlayOrInputActive,
+  preventBrowserDefaultForPractice,
+  shouldIgnorePracticeKeyEvent,
   snapshotFromKeyboardEvent,
   snapshotFromMouseEvent,
   type DoubleTapState,
@@ -72,11 +76,13 @@ function ComboPracticeInner() {
   const [pressedCodes, setPressedCodes] = useState<Set<string>>(new Set());
   const [completedCount, setCompletedCount] = useState(0);
   const [cleanStreak, setCleanStreak] = useState(0);
+  const [stepMissCount, setStepMissCount] = useState(0);
 
   const comboStartRef = useRef<number>(Date.now());
   const hadErrorRef = useRef<boolean>(false);
   const doubleTapRef = useRef<DoubleTapState | null>(null);
   const nextTimerRef = useRef<number | null>(null);
+  const transitioningRef = useRef<boolean>(false);
 
   const activeCombo: ResolvedComboLesson | undefined = useMemo(
     () => playableCombos.find((c) => c.id === selectedComboId) ?? playableCombos[0],
@@ -108,10 +114,12 @@ function ComboPracticeInner() {
       window.clearTimeout(nextTimerRef.current);
       nextTimerRef.current = null;
     }
+    transitioningRef.current = false;
     setSelectedComboId(comboId);
     setStepIdx(0);
     setStatus("running");
     setWrongInfo(null);
+    setStepMissCount(0);
     setCompletedMs(null);
     setIsNewRecord(false);
     hadErrorRef.current = false;
@@ -147,7 +155,14 @@ function ComboPracticeInner() {
 
   const handleInput = useCallback(
     (snapshot: InputSnapshot) => {
-      if (!activeCombo || !currentStep || status === "completed") return;
+      if (
+        !activeCombo ||
+        !currentStep ||
+        transitioningRef.current ||
+        status === "completed"
+      ) {
+        return;
+      }
 
       const { result, nextDoubleTap } = evaluatePracticeInput({
         input: snapshot,
@@ -159,13 +174,14 @@ function ComboPracticeInner() {
       if (result.status === "ignore") return;
 
       if (result.status === "awaiting-double-tap") {
-        playPracticeSound("step", preferences.soundEnabled);
+        playPracticeSound("tap", preferences.soundEnabled);
         setStatus("awaiting-double-tap");
         return;
       }
 
       if (result.status === "correct") {
         setWrongInfo(null);
+        setStepMissCount(0);
         const isLastStep = stepIdx >= activeCombo.steps.length - 1;
         if (isLastStep) {
           const totalMs = Date.now() - comboStartRef.current;
@@ -173,6 +189,7 @@ function ComboPracticeInner() {
           setCompletedMs(totalMs);
           setStatus("completed");
           setCompletedCount((c) => c + 1);
+          transitioningRef.current = true;
           const clean = !hadErrorRef.current;
           if (clean) {
             setCleanStreak((s) => s + 1);
@@ -182,10 +199,11 @@ function ComboPracticeInner() {
           }
           void recordAttempt(`combo:${activeCombo.id}`, clean, totalMs);
           nextTimerRef.current = window.setTimeout(() => {
+            transitioningRef.current = false;
             advanceNextCombo();
           }, 1050);
         } else {
-          playPracticeSound("step", preferences.soundEnabled);
+          playPracticeSound("step", preferences.soundEnabled, stepIdx);
           setStepIdx((i) => i + 1);
           setStatus("running");
         }
@@ -193,6 +211,7 @@ function ComboPracticeInner() {
         playPracticeSound("wrong", preferences.soundEnabled);
         hadErrorRef.current = true;
         setCleanStreak(0);
+        setStepMissCount((c) => c + 1);
         setWrongInfo({ label: result.pressedLabel, code: result.pressedCode });
         setStatus("wrong");
       }
@@ -209,25 +228,38 @@ function ComboPracticeInner() {
     ]
   );
 
+  const stepComboBy = useCallback(
+    (delta: number) => {
+      if (!activeCombo || playableCombos.length === 0) return;
+      const idx = playableCombos.findIndex((c) => c.id === activeCombo.id);
+      const next =
+        playableCombos[(idx + delta + playableCombos.length) % playableCombos.length];
+      if (next) {
+        playPracticeSound("skip", preferences.soundEnabled);
+        startCombo(next.id);
+      }
+    },
+    [activeCombo, playableCombos, preferences.soundEnabled, startCombo]
+  );
+
   useEffect(() => {
+    const expectedCombos = currentStep?.combos ?? [];
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      if (shouldIgnorePracticeKeyEvent(e, expectedCombos)) return;
+
+      if (isSafeAppNavKey(e, expectedCombos, "ArrowRight")) {
+        e.preventDefault();
+        stepComboBy(1);
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") return;
-      if (
-        e.ctrlKey ||
-        e.altKey ||
-        e.code === "Tab" ||
-        e.code === "Space" ||
-        e.code === "Backquote" ||
-        /^F([1-9]|1[0-2])$/.test(e.code)
-      ) {
+      if (isSafeAppNavKey(e, expectedCombos, "ArrowLeft")) {
         e.preventDefault();
+        stepComboBy(-1);
+        return;
       }
+
+      preventBrowserDefaultForPractice(e, expectedCombos);
       if (e.repeat) return;
       setPressedCodes((prev) => new Set(prev).add(e.code));
       handleInput(snapshotFromKeyboardEvent(e));
@@ -241,22 +273,36 @@ function ComboPracticeInner() {
       });
     };
 
+    const onBlur = () => {
+      setPressedCodes(new Set());
+    };
+
     const onMouseDown = (e: MouseEvent) => {
+      if (isUiOverlayOrInputActive(e.target)) return;
       const snap = snapshotFromMouseEvent(e);
       if (!snap) return;
       e.preventDefault();
+      e.stopPropagation();
       handleInput(snap);
+    };
+
+    const onAuxClick = (e: MouseEvent) => {
+      if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault();
     };
 
     window.addEventListener("keydown", onKeyDown, { capture: true });
     window.addEventListener("keyup", onKeyUp, { capture: true });
+    window.addEventListener("blur", onBlur);
     window.addEventListener("mousedown", onMouseDown, { capture: true });
+    window.addEventListener("auxclick", onAuxClick, { capture: true });
     return () => {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("keyup", onKeyUp, { capture: true });
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("mousedown", onMouseDown, { capture: true });
+      window.removeEventListener("auxclick", onAuxClick, { capture: true });
     };
-  }, [handleInput]);
+  }, [currentStep, handleInput, stepComboBy]);
 
   const handleVirtualKeyClick = (
     code: string,
@@ -357,7 +403,9 @@ function ComboPracticeInner() {
               />
             )}
 
-            <AppTooltip content="Lặp liên tục 1 bài để đóng đinh cơ bắp, hoặc trộn ngẫu nhiên 17 combo">
+            <AppTooltip
+              content={`Lặp liên tục 1 bài để đóng đinh cơ bắp, hoặc trộn ngẫu nhiên ${playableCombos.length} combo`}
+            >
               <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
                 <button
                   type="button"
@@ -417,14 +465,10 @@ function ComboPracticeInner() {
                     <HugeiconsIcon icon={RefreshIcon} size={14} />
                   </button>
                 </AppTooltip>
-                <AppTooltip content="Chuyển sang combo kế tiếp">
+                <AppTooltip content="Chuyển sang combo kế tiếp (→)">
                   <button
                     type="button"
-                    onClick={() => {
-                      const idx = playableCombos.findIndex((c) => c.id === activeCombo.id);
-                      const next = playableCombos[(idx + 1) % playableCombos.length];
-                      if (next) startCombo(next.id);
-                    }}
+                    onClick={() => stepComboBy(1)}
                     aria-label="Combo tiếp theo"
                     className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
                   >
@@ -547,12 +591,23 @@ function ComboPracticeInner() {
               </span>
             )}
             {status === "wrong" && wrongInfo && currentStep && (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-rose-500">
-                <HugeiconsIcon icon={CancelCircleIcon} size={16} />
-                <span>
-                  Nhầm <code className="rounded bg-rose-500/15 px-1 font-mono">{wrongInfo.label}</code> → Bước {stepIdx + 1}:
-                </span>
-                <KeycapBadge combo={currentStep.primary} size="sm" tone="accent" />
+              <div className="flex flex-col items-center gap-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-rose-500">
+                  <HugeiconsIcon icon={CancelCircleIcon} size={16} />
+                  <span>
+                    Nhầm <code className="rounded bg-rose-500/15 px-1 font-mono">{wrongInfo.label}</code> → Bước {stepIdx + 1}:
+                  </span>
+                  <KeycapBadge combo={currentStep.primary} size="sm" tone="accent" />
+                </div>
+                {stepMissCount >= 2 && (
+                  <span className="text-[11px] text-amber-500">
+                    Click phím sáng vàng bên dưới hoặc nhấn{" "}
+                    <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
+                      →
+                    </kbd>{" "}
+                    để đổi combo.
+                  </span>
+                )}
               </div>
             )}
             {status === "completed" && completedMs !== null && (
@@ -591,7 +646,7 @@ function ComboPracticeInner() {
       <div className="space-y-2.5 pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-            17 Combo Valdemar ({filteredList.length})
+            {resolvedCombos.length} Combo Valdemar ({filteredList.length})
           </span>
           <input
             type="text"

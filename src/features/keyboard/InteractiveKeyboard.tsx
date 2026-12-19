@@ -4,7 +4,8 @@ import type { NormalizedKeyCombo } from "@/domains/rkp";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { cn } from "@/shared/utils/cn";
 import {
-  KEYBOARD_ROWS,
+  MAIN_KEYBOARD_ROWS,
+  NAV_CLUSTER_ROWS,
   ZONE_LEGEND,
   type KeyboardKeySpec,
   type ValdemarKeyZone,
@@ -27,17 +28,17 @@ export interface KeyboardHighlightConfig {
 
 const ZONE_IDLE_STYLES: Record<ValdemarKeyZone, string> = {
   "left-army":
-    "border-sky-500/30 bg-sky-500/[0.08] text-sky-900 dark:text-sky-100",
+    "border-sky-500/35 bg-sky-500/[0.09] text-sky-900 dark:text-sky-100",
   "center-tc":
-    "border-amber-400/60 bg-amber-500/[0.14] text-amber-900 dark:text-amber-100",
+    "border-amber-400/65 bg-amber-500/[0.15] text-amber-900 dark:text-amber-100",
   "right-prod":
-    "border-orange-500/30 bg-orange-500/[0.08] text-orange-900 dark:text-orange-100",
+    "border-orange-500/35 bg-orange-500/[0.09] text-orange-900 dark:text-orange-100",
   "top-fkeys":
-    "border-violet-500/30 bg-violet-500/[0.08] text-violet-900 dark:text-violet-100",
+    "border-violet-500/35 bg-violet-500/[0.09] text-violet-900 dark:text-violet-100",
   "left-ctrl":
-    "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-900 dark:text-emerald-100",
+    "border-emerald-500/35 bg-emerald-500/[0.09] text-emerald-900 dark:text-emerald-100",
   "thumb-utility":
-    "border-rose-500/30 bg-rose-500/[0.08] text-rose-900 dark:text-rose-100",
+    "border-rose-500/35 bg-rose-500/[0.09] text-rose-900 dark:text-rose-100",
   "grid-core":
     "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)]",
   neutral:
@@ -85,7 +86,22 @@ export function InteractiveKeyboard({
     Boolean(wrongCodes?.has("MouseX1") || wrongCodes?.has("MouseX2")) ||
     Boolean(stepBadges?.MouseX1 || stepBadges?.MouseX2);
 
-  const renderKey = (spec: KeyboardKeySpec) => {
+  const keyHeightClass = compact ? "h-10" : "h-11 sm:h-12";
+
+  const renderKey = (spec: KeyboardKeySpec, isNavKey = false) => {
+    const widthU = spec.width ?? 1;
+
+    if (spec.isSpacer) {
+      return (
+        <div
+          key={spec.code}
+          aria-hidden
+          style={{ flexGrow: widthU, flexBasis: 0 }}
+          className={keyHeightClass}
+        />
+      );
+    }
+
     const isPressed = Boolean(pressedCodes?.has(spec.code));
     const isCorrect = Boolean(correctCodes?.has(spec.code));
     const isWrong = Boolean(wrongCodes?.has(spec.code));
@@ -119,23 +135,17 @@ export function InteractiveKeyboard({
         "border-sky-400 bg-sky-500/30 text-[var(--foreground)] ring-1 ring-sky-400/60";
     }
 
-    const widthU = spec.width ?? 1;
-
     return (
       <button
         key={spec.code}
         type="button"
         data-pressed={isPressed ? "true" : "false"}
         onClick={() => onKeyClick?.(spec.code, false)}
-        style={{
-          flexGrow: widthU,
-          flexBasis: 0,
-          marginLeft: spec.gapBefore ? `${spec.gapBefore * 1.15}rem` : undefined,
-        }}
+        style={{ flexGrow: widthU, flexBasis: 0 }}
         title={hint ? `${spec.label} — ${hint}` : spec.label}
         className={cn(
-          "aoe-keycap relative flex flex-col items-center justify-center rounded-lg border select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400",
-          compact ? "h-10 px-0.5" : "h-11 sm:h-12 px-1",
+          "aoe-keycap relative flex flex-col items-center justify-center rounded-lg border px-0.5 select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400",
+          keyHeightClass,
           stateClasses
         )}
       >
@@ -161,7 +171,7 @@ export function InteractiveKeyboard({
         <span
           className={cn(
             "font-mono font-semibold leading-none tracking-tight",
-            compact ? "text-[11px]" : "text-xs"
+            isNavKey ? "text-[10px]" : compact ? "text-[11px]" : "text-xs"
           )}
         >
           {spec.label}
@@ -170,7 +180,7 @@ export function InteractiveKeyboard({
         {showValdemarHints && hint && (
           <span
             className={cn(
-              "mt-0.5 max-w-full truncate px-0.5 text-[8.5px] leading-tight font-medium",
+              "mt-0.5 max-w-full truncate px-0.5 text-[8px] leading-tight font-medium",
               isMainTarget && !dimTargetHint
                 ? "text-slate-900/90"
                 : isCorrect || isWrong
@@ -198,29 +208,53 @@ export function InteractiveKeyboard({
         </div>
       )}
 
-      {/* Responsive wrapper: Side-by-side on >= md, mouse neatly below on mobile */}
-      <div className="flex flex-col gap-2.5 md:flex-row md:items-stretch">
-        <div className="overflow-x-auto pb-0.5 md:flex-1">
-          <div className="flex min-w-[600px] flex-col gap-1.5 rounded-xl border border-[var(--border)]/70 bg-[var(--background)]/65 p-2">
-            {KEYBOARD_ROWS.map((row, rowIdx) => (
-              <div key={rowIdx} className="flex w-full items-center gap-1">
-                {row.map(renderKey)}
-              </div>
-            ))}
+      {/* Responsive TKL Layout (Main 15u + Horizontal 3u Nav Block) + Gaming Mouse */}
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-stretch">
+        <div className="overflow-x-auto pb-0.5 lg:flex-1">
+          <div className="flex min-w-[740px] items-stretch gap-3 rounded-xl border border-[var(--border)]/70 bg-[var(--background)]/65 p-2.5">
+            {/* Main ANSI Alpha + Function Block (15u) */}
+            <div className="flex flex-[15] flex-col gap-1.5">
+              {MAIN_KEYBOARD_ROWS.map((row, rowIdx) => (
+                <div
+                  key={rowIdx}
+                  className={cn(
+                    "flex w-full items-center gap-1",
+                    rowIdx === 0 && "mb-1.5"
+                  )}
+                >
+                  {row.map((k) => renderKey(k, false))}
+                </div>
+              ))}
+            </div>
+
+            {/* Horizontal 3-Column Navigation & Inverted-T Arrow Cluster (3u) */}
+            <div className="flex flex-[3.1] flex-col gap-1.5">
+              {NAV_CLUSTER_ROWS.map((row, rowIdx) => (
+                <div
+                  key={rowIdx}
+                  className={cn(
+                    "flex w-full items-center gap-1",
+                    rowIdx === 0 && "mb-1.5"
+                  )}
+                >
+                  {row.map((k) => renderKey(k, true))}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Tactical Mouse Module: Compact horizontal bar on mobile, sculpted mouse on >= md */}
+        {/* Sculpted Tactical Gaming Mouse */}
         <div
           className={cn(
-            "flex shrink-0 items-center justify-center gap-2 rounded-xl border p-2 transition-colors md:w-[96px] md:flex-col md:justify-center",
+            "flex shrink-0 items-center justify-center gap-2 rounded-xl border p-2 transition-colors lg:w-[94px] lg:flex-col",
             mouseNeedsHighlight
               ? "border-amber-400/70 bg-amber-500/[0.08]"
               : "border-[var(--border)]/70 bg-[var(--background)]/65"
           )}
         >
           {/* Desktop sculpted mouse */}
-          <div className="hidden md:flex relative h-40 w-[74px] flex-col rounded-[32px] border-2 border-[var(--border)] bg-[var(--surface-secondary)] p-1.5 shadow-inner">
+          <div className="hidden lg:flex relative h-44 w-[74px] flex-col rounded-[32px] border-2 border-[var(--border)] bg-[var(--surface-secondary)] p-1.5 shadow-inner">
             <div className="grid h-12 grid-cols-3 gap-1">
               <div className="rounded-tl-[24px] rounded-bl-sm border border-[var(--border)] bg-[var(--surface)]/80" />
               <AppTooltip content="Chuột giữa (Lia góc máy)">
@@ -289,8 +323,8 @@ export function InteractiveKeyboard({
             </div>
           </div>
 
-          {/* Mobile compact mouse pills */}
-          <div className="flex w-full items-center justify-center gap-2 md:hidden">
+          {/* Mobile / Tablet compact mouse strip */}
+          <div className="flex w-full items-center justify-center gap-2 lg:hidden">
             <span className="text-[11px] font-semibold text-[var(--muted)]">Chuột:</span>
             <button
               type="button"

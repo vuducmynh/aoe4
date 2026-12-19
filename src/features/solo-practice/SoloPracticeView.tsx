@@ -22,7 +22,11 @@ import {
 import { HOTKEY_CATEGORY_GROUPS } from "@/domains/curriculum";
 import {
   evaluatePracticeInput,
+  isSafeAppNavKey,
+  isUiOverlayOrInputActive,
   pickNextAdaptiveItem,
+  preventBrowserDefaultForPractice,
+  shouldIgnorePracticeKeyEvent,
   snapshotFromKeyboardEvent,
   snapshotFromMouseEvent,
   type DoubleTapState,
@@ -80,10 +84,12 @@ function SoloPracticeInner() {
   const [history, setHistory] = useState<PracticeAttemptRecord[]>([]);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
+  const [missCountOnCurrent, setMissCountOnCurrent] = useState(0);
 
   const startedAtRef = useRef<number>(Date.now());
   const doubleTapRef = useRef<DoubleTapState | null>(null);
   const advanceTimerRef = useRef<number | null>(null);
+  const transitioningRef = useRef<boolean>(false);
   const wrongOnCurrentRef = useRef<boolean>(false);
 
   const allActivePool = useMemo<SoloTarget[]>(() => {
@@ -151,6 +157,7 @@ function SoloPracticeInner() {
         window.clearTimeout(advanceTimerRef.current);
         advanceTimerRef.current = null;
       }
+      transitioningRef.current = false;
       const next = pickNextAdaptiveItem({
         pool,
         masteryMap,
@@ -159,6 +166,7 @@ function SoloPracticeInner() {
       });
       setCurrentTarget(next);
       setFeedback({ kind: "idle" });
+      setMissCountOnCurrent(0);
       doubleTapRef.current = null;
       wrongOnCurrentRef.current = false;
       startedAtRef.current = Date.now();
@@ -192,7 +200,14 @@ function SoloPracticeInner() {
 
   const handleInput = useCallback(
     (snapshot: InputSnapshot) => {
-      if (!currentTarget || roundFinished || feedback.kind === "correct") return;
+      if (
+        !currentTarget ||
+        roundFinished ||
+        transitioningRef.current ||
+        feedback.kind === "correct"
+      ) {
+        return;
+      }
 
       const { result, nextDoubleTap } = evaluatePracticeInput({
         input: snapshot,
@@ -204,7 +219,7 @@ function SoloPracticeInner() {
       if (result.status === "ignore") return;
 
       if (result.status === "awaiting-double-tap") {
-        playPracticeSound("step", preferences.soundEnabled);
+        playPracticeSound("tap", preferences.soundEnabled);
         setFeedback({ kind: "awaiting-double-tap", code: result.code });
         return;
       }
@@ -214,6 +229,8 @@ function SoloPracticeInner() {
       if (result.status === "correct") {
         playPracticeSound("correct", preferences.soundEnabled);
         setFeedback({ kind: "correct", reactionMs, matched: result.matchedCombo });
+        setMissCountOnCurrent(0);
+        transitioningRef.current = true;
 
         let nextCount = history.length;
         if (!wrongOnCurrentRef.current) {
@@ -237,15 +254,17 @@ function SoloPracticeInner() {
         }
 
         advanceTimerRef.current = window.setTimeout(() => {
+          transitioningRef.current = false;
           if (sessionMode === "sprint20" && nextCount >= SPRINT_GOAL) {
             playPracticeSound("combo-complete", preferences.soundEnabled);
             setRoundFinished(true);
           } else {
             loadNextQuestion(currentTarget.id);
           }
-        }, 480);
+        }, 460);
       } else {
         playPracticeSound("wrong", preferences.soundEnabled);
+        setMissCountOnCurrent((c) => c + 1);
         setFeedback({
           kind: "wrong",
           pressedLabel: result.pressedLabel,
@@ -282,24 +301,29 @@ function SoloPracticeInner() {
   );
 
   useEffect(() => {
+    const expectedCombos = currentTarget?.combos ?? [];
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
-      ) {
+      if (shouldIgnorePracticeKeyEvent(e, expectedCombos)) return;
+
+      // Press Enter on Sprint summary to start a new round immediately
+      if (roundFinished) {
+        if (isSafeAppNavKey(e, [], "Enter")) {
+          e.preventDefault();
+          restartSession();
+        }
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") return;
-      if (
-        e.ctrlKey ||
-        e.altKey ||
-        e.code === "Tab" ||
-        e.code === "Space" ||
-        e.code === "Backquote" ||
-        /^F([1-9]|1[0-2])$/.test(e.code)
-      ) {
+
+      // Safe non-conflicting skip with ArrowRight
+      if (currentTarget && isSafeAppNavKey(e, expectedCombos, "ArrowRight")) {
         e.preventDefault();
+        playPracticeSound("skip", preferences.soundEnabled);
+        loadNextQuestion(currentTarget.id);
+        return;
       }
+
+      preventBrowserDefaultForPractice(e, expectedCombos);
       if (e.repeat) return;
       setPressedCodes((prev) => new Set(prev).add(e.code));
       handleInput(snapshotFromKeyboardEvent(e));
@@ -313,7 +337,12 @@ function SoloPracticeInner() {
       });
     };
 
+    const onBlur = () => {
+      setPressedCodes(new Set());
+    };
+
     const onMouseDown = (e: MouseEvent) => {
+      if (isUiOverlayOrInputActive(e.target) || roundFinished) return;
       const snap = snapshotFromMouseEvent(e);
       if (!snap) return;
       e.preventDefault();
@@ -327,15 +356,24 @@ function SoloPracticeInner() {
 
     window.addEventListener("keydown", onKeyDown, { capture: true });
     window.addEventListener("keyup", onKeyUp, { capture: true });
+    window.addEventListener("blur", onBlur);
     window.addEventListener("mousedown", onMouseDown, { capture: true });
     window.addEventListener("auxclick", onAuxClick, { capture: true });
     return () => {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("keyup", onKeyUp, { capture: true });
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("mousedown", onMouseDown, { capture: true });
       window.removeEventListener("auxclick", onAuxClick, { capture: true });
     };
-  }, [handleInput]);
+  }, [
+    currentTarget,
+    handleInput,
+    loadNextQuestion,
+    preferences.soundEnabled,
+    restartSession,
+    roundFinished,
+  ]);
 
   const handleVirtualKeyClick = (
     code: string,
@@ -556,7 +594,7 @@ function SoloPracticeInner() {
           <div className="flex flex-wrap justify-center gap-2.5 pt-1">
             <Button variant="primary" onPress={() => restartSession()} className="font-bold">
               <HugeiconsIcon icon={RefreshIcon} size={15} />
-              Chơi lượt mới
+              Chơi lượt mới (Enter)
             </Button>
             {weakCount > 0 && (
               <Button variant="secondary" onPress={() => restartSession("weak")}>
@@ -643,10 +681,13 @@ function SoloPracticeInner() {
                   </span>
                 )}
 
-                <AppTooltip content="Bỏ qua phím này">
+                <AppTooltip content="Bỏ qua phím này (→)">
                   <button
                     type="button"
-                    onClick={() => loadNextQuestion(currentTarget.id)}
+                    onClick={() => {
+                      playPracticeSound("skip", preferences.soundEnabled);
+                      loadNextQuestion(currentTarget.id);
+                    }}
                     aria-label="Bỏ qua"
                     className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)] cursor-pointer"
                   >
@@ -684,6 +725,15 @@ function SoloPracticeInner() {
                 <p className="max-w-lg text-xs text-[var(--muted)]">
                   {currentTarget.meta.valdemarNoteVi}
                 </p>
+                {missCountOnCurrent >= 2 && (
+                  <p className="text-[11px] font-medium text-amber-500">
+                    Gợi ý: bấm lại đúng phím sáng vàng, click trực tiếp trên bàn phím ảo, hoặc nhấn{" "}
+                    <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
+                      →
+                    </kbd>{" "}
+                    để bỏ qua.
+                  </p>
+                )}
               </div>
             )}
           </div>

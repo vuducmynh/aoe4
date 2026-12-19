@@ -32,7 +32,8 @@ export interface ComboStepSpec {
   doubleTap?: boolean;
   labelVi: string;
   actionContextVi: string;
-  icon: string;
+  /** Official AOE4 PNG icon ONLY when it maps 1-to-1 to a real game resource/unit/building/tech */
+  icon?: string;
 }
 
 export interface ComboLessonSpec {
@@ -44,7 +45,7 @@ export interface ComboLessonSpec {
   timestampRef: string;
   scenarioVi: string;
   proTipVi: string;
-  heroIcon: string;
+  heroIcon?: string;
   steps: ComboStepSpec[];
 }
 

@@ -19,6 +19,11 @@ const ROUNDED_CLASS = {
   full: "rounded-full",
 };
 
+/**
+ * Renders an official AOE4 PNG icon ONLY when a verified exact image exists.
+ * If no matching image is assigned (or loading fails), returns null rather than
+ * showing a misleading placeholder box.
+ */
 export function AoeIcon({
   src,
   alt,
@@ -29,24 +34,7 @@ export function AoeIcon({
   const [errored, setErrored] = useState(false);
 
   if (!src || errored) {
-    const initials = alt
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("");
-    return (
-      <div
-        style={{ width: size, height: size }}
-        className={cn(
-          "flex shrink-0 items-center justify-center border border-amber-500/30 bg-gradient-to-br from-amber-500/20 to-slate-800/80 font-display text-xs font-bold text-amber-300",
-          ROUNDED_CLASS[rounded],
-          className
-        )}
-        aria-label={alt}
-      >
-        {initials || "IV"}
-      </div>
-    );
+    return null;
   }
 
   return (

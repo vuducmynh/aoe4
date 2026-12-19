@@ -1,8 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { parseRkpFile, diffRkpProfiles, resolveCommandCombos } from "../index";
 import { VALDY_DEFAULT_RKP_CONTENT } from "../data/valdy-default";
-import { resolveComboLessons } from "../../curriculum/combos";
+import { resolveComboLessons, VALDEMAR_COMBO_LESSONS } from "../../curriculum/combos";
 import { evaluatePracticeInput } from "../../practice/matcher";
 import { COMMANDS_CATALOG, getCommandSearchFields, isSystemNoiseCommand } from "../../aoe4/commands-catalog";
 import { filterAndSortFuzzy } from "../../../shared/utils/fuzzy-search";
@@ -113,5 +115,103 @@ describe("RKP Parser & Curriculum Integration", () => {
     assert.equal(isSystemNoiseCommand("apply_camera_location_1", "camera"), true);
     assert.equal(isSystemNoiseCommand("global_ability_1", "hud_game"), true);
     assert.equal(isSystemNoiseCommand("pick_all_barracks", "hud_unit_control"), false);
+  });
+
+  it("resolves all 19 Valdemar combos cleanly and enforces strict 1-to-1 icon integrity", () => {
+    const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+    const resolved = resolveComboLessons(profile);
+    assert.equal(resolved.length, 19);
+
+    for (const combo of resolved) {
+      assert.equal(
+        combo.hasUnboundStep,
+        false,
+        `Combo "${combo.id}" has an unbound step on Valdy.rkp`
+      );
+      assert.ok(combo.steps.length >= 2, `Combo "${combo.id}" should have >= 2 steps`);
+    }
+
+    // Verify resource gatherer exact PNG icons
+    assert.equal(
+      COMMANDS_CATALOG["pick_next_food_gatherer"]?.icon,
+      "/assets/aoe4/resources/food.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_next_wood_gatherer"]?.icon,
+      "/assets/aoe4/resources/wood.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_next_gold_gatherer"]?.icon,
+      "/assets/aoe4/resources/gold.png"
+    );
+    assert.equal(
+      COMMANDS_CATALOG["pick_next_stone_gatherer"]?.icon,
+      "/assets/aoe4/resources/stone.png"
+    );
+
+    // Abstract actions must NOT have fake/misleading icons
+    const abstractCommands = [
+      "select_all_military_production_buildings",
+      "select_all_economy_buildings",
+      "select_all_technology_buildings",
+      "select_all_military",
+      "pick_next_idle_military",
+      "focus_event_cue",
+      "cancel_last_production_item",
+      "cancel_all_production_items",
+      "subselect_next",
+      "subselect_previous",
+      "minimap_zoom_toggle",
+      "return_all_villagers_to_work",
+      "focus_selected",
+    ];
+    for (const cmd of abstractCommands) {
+      assert.equal(
+        COMMANDS_CATALOG[cmd]?.icon,
+        undefined,
+        `Abstract command "${cmd}" must have no fake icon`
+      );
+    }
+
+    // Every declared icon path must exist on disk under public/
+    const publicDir = path.join(process.cwd(), "public");
+    for (const meta of Object.values(COMMANDS_CATALOG)) {
+      if (meta.icon) {
+        const filePath = path.join(publicDir, meta.icon.replace(/^\//, ""));
+        assert.equal(
+          fs.existsSync(filePath),
+          true,
+          `Missing icon file for command ${meta.command}: ${meta.icon}`
+        );
+      }
+    }
+    for (const lesson of VALDEMAR_COMBO_LESSONS) {
+      if (lesson.heroIcon) {
+        const heroPath = path.join(publicDir, lesson.heroIcon.replace(/^\//, ""));
+        assert.equal(
+          fs.existsSync(heroPath),
+          true,
+          `Missing heroIcon for combo ${lesson.id}: ${lesson.heroIcon}`
+        );
+      }
+      for (const step of lesson.steps) {
+        if (step.icon) {
+          const stepPath = path.join(publicDir, step.icon.replace(/^\//, ""));
+          assert.equal(
+            fs.existsSync(stepPath),
+            true,
+            `Missing step icon for ${lesson.id}/${step.id}: ${step.icon}`
+          );
+        }
+      }
+    }
+
+    // System non-game key (Escape) is ignored cleanly when not expected
+    const escRes = evaluatePracticeInput({
+      input: { code: "Escape", isMouse: false, ctrl: false, shift: false, alt: false, timestamp: 4000 },
+      acceptedCombos: resolveCommandCombos(profile, "select_all_town_centers"),
+      pendingDoubleTap: null,
+    });
+    assert.equal(escRes.result.status, "ignore");
   });
 });
