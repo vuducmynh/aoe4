@@ -58,6 +58,34 @@ function matchesSingleStep(
   );
 }
 
+function findMissingModifiers(
+  input: InputSnapshot,
+  acceptedCombos: NormalizedKeyCombo[]
+): ("Ctrl" | "Shift" | "Alt")[] | undefined {
+  let best: ("Ctrl" | "Shift" | "Alt")[] | undefined;
+
+  for (const combo of acceptedCombos) {
+    const sameMainKey =
+      combo.isMouse === input.isMouse &&
+      (combo.isMouse
+        ? combo.mouseButton === input.mouseButton
+        : combo.code === input.code);
+
+    if (!sameMainKey) continue;
+
+    const missing: ("Ctrl" | "Shift" | "Alt")[] = [];
+    if (combo.ctrl && !input.ctrl) missing.push("Ctrl");
+    if (combo.shift && !input.shift) missing.push("Shift");
+    if (combo.alt && !input.alt) missing.push("Alt");
+
+    if (missing.length > 0 && (!best || missing.length < best.length)) {
+      best = missing;
+    }
+  }
+
+  return best;
+}
+
 /**
  * Pure, deterministic input matcher supporting physical KeyboardEvent.code (immune to
  * Vietnamese Unikey/IME & CapsLock!), modifiers, double-tap sequences, alternate bindings,
@@ -134,12 +162,14 @@ export function evaluatePracticeInput(params: {
     shift: input.shift,
     alt: input.alt,
   });
+  const missingModifiers = findMissingModifiers(input, acceptedCombos);
 
   return {
     result: {
       status: "wrong",
       pressedLabel,
       pressedCode: input.code,
+      ...(missingModifiers ? { missingModifiers } : {}),
     },
     nextDoubleTap: null,
   };

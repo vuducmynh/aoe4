@@ -13,6 +13,7 @@ import {
   FlashIcon,
   Grid02Icon,
   Moon02Icon,
+  Search01Icon,
   SlidersHorizontalIcon,
   Sun03Icon,
   Target01Icon,
@@ -22,6 +23,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useApp } from "./AppProvider";
 import { QuickSearchModal } from "./QuickSearchModal";
+import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 import { ProfileDrawer } from "@/features/profile-manager/ProfileDrawer";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { cn } from "@/shared/utils/cn";
@@ -72,6 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { activeProfile, preferences, updatePreferences, pwa } = useApp();
+  const device = useDeviceProfile();
 
   useEffect(() => {
     setMounted(true);
@@ -108,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Top Game HUD Bar */}
       <header className="sticky top-0 z-40 border-b border-[var(--border)]/65 bg-[var(--surface)]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-3 px-3 sm:px-6">
+        <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-2 px-3 sm:px-4 md:h-14 lg:gap-3 lg:px-6">
           {/* Left: Compact Game Emblem */}
           <Link href="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/50 bg-gradient-to-br from-amber-500/25 to-slate-900">
@@ -124,10 +127,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
           </Link>
 
-          {/* Center: Bold 4-Mode Segmented Switcher (Desktop >= lg) */}
+          {/* Center: Bold 4-Mode Segmented Switcher (Tablet md: shortLabel, Desktop >= lg: full label) */}
           <nav
             aria-label="Chế độ luyện tập"
-            className="hidden items-center gap-1 rounded-xl border border-[var(--border)]/90 bg-[var(--background)]/80 p-1 lg:flex"
+            className="hidden items-center gap-0.5 rounded-xl border border-[var(--border)]/90 bg-[var(--background)]/80 p-1 md:flex lg:gap-1"
           >
             {GAME_MODES.map((mode) => {
               const active = mode.match(pathname);
@@ -137,14 +140,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                     href={mode.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-bold transition-all",
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-bold transition-all lg:px-3",
                       active
                         ? "bg-amber-500 text-slate-950 shadow-sm"
                         : "text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
                     )}
                   >
                     <HugeiconsIcon icon={mode.icon} size={15} strokeWidth={2.1} />
-                    <span>{mode.label}</span>
+                    <span className="lg:hidden">{mode.shortLabel}</span>
+                    <span className="hidden lg:inline">{mode.label}</span>
                   </Link>
                 </AppTooltip>
               );
@@ -157,37 +161,56 @@ export function AppShell({ children }: { children: ReactNode }) {
               <AppTooltip content="Đang hoạt động ngoại tuyến (Offline)">
                 <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-500">
                   <HugeiconsIcon icon={WifiOff01Icon} size={13} />
-                  <span className="hidden sm:inline">Offline</span>
+                  <span className="hidden lg:inline">Offline</span>
                 </span>
               </AppTooltip>
             )}
 
-            <AppTooltip content="Tìm nhanh phím, combo, nền văn minh (Ctrl+K)">
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)]/75 px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
-              >
-                <span className="hidden sm:inline">Tìm...</span>
-                <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px] leading-none">
-                  Ctrl K
-                </kbd>
-              </button>
+            <AppTooltip
+              content={
+                device.showDesktopShortcuts
+                  ? "Tìm nhanh phím, combo, nền văn minh (Ctrl+K)"
+                  : "Tìm nhanh phím, combo, nền văn minh"
+              }
+            >
+              {device.showDesktopShortcuts ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Tìm nhanh phím tắt"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)]/75 px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
+                >
+                  <span className="hidden sm:inline">Tìm...</span>
+                  <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px] leading-none">
+                    Ctrl K
+                  </kbd>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Tìm nhanh phím tắt"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
+                >
+                  <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={2} />
+                </button>
+              )}
             </AppTooltip>
 
             <AppTooltip content="Hồ sơ .rkp & bật/tắt phím luyện tập">
               <button
                 type="button"
+                aria-label="Hồ sơ .rkp & cài đặt phím"
                 onClick={() => setDrawerOpen(true)}
                 className={cn(
-                  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer",
+                  "inline-flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold transition-colors cursor-pointer lg:w-auto lg:px-2.5",
                   drawerOpen
                     ? "border-amber-400 bg-amber-500/15 text-amber-500"
                     : "border-[var(--border)] bg-[var(--surface-secondary)]/80 text-[var(--foreground)] hover:border-amber-400/50"
                 )}
               >
                 <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
-                <span className="hidden font-mono text-[11px] sm:inline">
+                <span className="hidden font-mono text-[11px] lg:inline">
                   {activeProfile.name}
                 </span>
               </button>
@@ -242,40 +265,50 @@ export function AppShell({ children }: { children: ReactNode }) {
             </AppTooltip>
           </div>
         </div>
-
-        {/* Mobile / Tablet Full-Width 4-Mode Segmented Bar (< lg) */}
-        <div className="border-t border-[var(--border)]/60 px-3 py-1.5 lg:hidden">
-          <nav
-            aria-label="Chế độ luyện tập di động"
-            className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border)]/80 bg-[var(--background)]/80 p-1"
-          >
-            {GAME_MODES.map((mode) => {
-              const active = mode.match(pathname);
-              return (
-                <Link
-                  key={mode.id}
-                  href={mode.href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "inline-flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-bold transition-all",
-                    active
-                      ? "bg-amber-500 text-slate-950 shadow-sm"
-                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
-                  )}
-                >
-                  <HugeiconsIcon icon={mode.icon} size={13} strokeWidth={2.1} />
-                  <span className="truncate">{mode.shortLabel}</span>
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
       </header>
 
       {/* Main Open Game Canvas */}
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-3 py-4 sm:px-6 sm:py-5">
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-3 pt-3 pb-24 sm:px-6 sm:pt-5 md:pb-5">
         {children}
       </main>
+
+      {/* Phone Native-PWA Bottom Tab Bar (< md) */}
+      <nav
+        aria-label="Chế độ luyện tập di động"
+        className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)]/80 bg-[var(--surface)]/95 backdrop-blur-xl pb-safe"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 px-1 pt-1">
+          {GAME_MODES.map((mode) => {
+            const active = mode.match(pathname);
+            return (
+              <Link
+                key={mode.id}
+                href={mode.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition-colors select-none touch-manipulation",
+                  active
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    : "text-[var(--muted)] active:bg-[var(--surface-secondary)]"
+                )}
+              >
+                {active && (
+                  <span
+                    aria-hidden
+                    className="absolute top-0.5 h-0.5 w-8 rounded-full bg-amber-500"
+                  />
+                )}
+                <HugeiconsIcon
+                  icon={mode.icon}
+                  size={19}
+                  strokeWidth={active ? 2.3 : 1.9}
+                />
+                <span className="truncate leading-none">{mode.shortLabel}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
 
       <QuickSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
       <ProfileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />

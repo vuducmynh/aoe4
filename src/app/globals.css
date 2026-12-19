@@ -68,6 +68,8 @@
 
 /* Tactile mechanical keycap 3D depth styling */
 .aoe-keycap {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   box-shadow:
     inset 0 1px 0 color-mix(in oklch, white 18%, transparent),
     0 3px 0 color-mix(in oklch, black 38%, transparent),
@@ -110,4 +112,13 @@
 
 .animate-shake {
   animation: shake-x 220ms ease-in-out 2;
+}
+
+.touch-key {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }

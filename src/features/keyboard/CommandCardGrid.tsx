@@ -38,15 +38,17 @@ export function CommandCardGrid({
   }
 
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-3.5 shadow-md">
-      <div className="mb-2.5 flex items-center justify-between">
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-2.5 shadow-md sm:p-3.5">
+      <div className="mb-2 flex items-center justify-between sm:mb-2.5">
         <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
           {titleVi}
         </span>
-        <span className="font-mono text-[10px] text-amber-500">Q-W-E-R-T / A-S-D-F-G / Z-X-C-V</span>
+        <span className="hidden font-mono text-[10px] text-amber-500 sm:inline">
+          Q-W-E-R-T / A-S-D-F-G / Z-X-C-V
+        </span>
       </div>
 
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
         {GRID_KEYS.map((rowKeys, r) =>
           rowKeys.map((keyLetter, c) => {
             const slot = slotByPos.get(`${r}:${c}`);
@@ -65,12 +67,12 @@ export function CommandCardGrid({
                 <div
                   key={`${r}-${c}`}
                   className={cn(
-                    "relative flex aspect-square flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)]/50 bg-[var(--background)]/40 opacity-50",
+                    "relative flex aspect-square flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border)]/50 bg-[var(--background)]/40 opacity-50 sm:rounded-xl",
                     isWrongKey && "border-rose-500 bg-rose-500/20 opacity-100 animate-shake"
                   )}
                 >
                   {showKeyLabel && (
-                    <span className="font-mono text-[10px] text-[var(--muted)]/60">
+                    <span className="font-mono text-[9px] text-[var(--muted)]/60 sm:text-[10px]">
                       {keyLetter}
                     </span>
                   )}
@@ -85,7 +87,7 @@ export function CommandCardGrid({
                 onClick={() => onSlotClick?.(slot)}
                 title={`${slot.nameVi} (${slot.nameEn}) — Phím ${slot.defaultKey}`}
                 className={cn(
-                  "group relative flex aspect-square flex-col items-center justify-center rounded-xl border p-1.5 transition-all cursor-pointer",
+                  "touch-key group relative flex aspect-square flex-col items-center justify-center rounded-lg border p-1 transition-all cursor-pointer sm:rounded-xl sm:p-1.5",
                   isCorrect
                     ? "border-emerald-400 bg-emerald-500/20 ring-2 ring-emerald-400/70 scale-[1.03]"
                     : isWrongKey
@@ -95,13 +97,19 @@ export function CommandCardGrid({
                         : "border-[var(--border)] bg-[var(--surface-secondary)] hover:border-amber-400/50 hover:bg-[var(--surface-tertiary)]"
                 )}
               >
-                <AoeIcon src={slot.icon} alt={slot.nameVi} size={42} rounded="md" />
+                <AoeIcon
+                  src={slot.icon}
+                  alt={slot.nameVi}
+                  size={40}
+                  rounded="md"
+                  className="h-7! w-7! sm:h-10! sm:w-10!"
+                />
 
                 {/* Key corner badge */}
                 {showKeyLabel && (
                   <span
                     className={cn(
-                      "absolute top-1 left-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 font-mono text-[10px] font-bold shadow",
+                      "absolute top-0.5 left-0.5 flex h-4 min-w-4 items-center justify-center rounded px-0.5 font-mono text-[9px] font-bold shadow sm:top-1 sm:left-1 sm:h-5 sm:min-w-5 sm:rounded-md sm:px-1 sm:text-[10px]",
                       isCorrect
                         ? "bg-emerald-500 text-white"
                         : isTarget
@@ -114,7 +122,7 @@ export function CommandCardGrid({
                   </span>
                 )}
 
-                <span className="mt-1 line-clamp-1 w-full text-center text-[10px] font-medium leading-tight text-[var(--foreground)]">
+                <span className="mt-0.5 line-clamp-1 w-full text-center text-[9px] font-medium leading-tight text-[var(--foreground)] sm:mt-1 sm:text-[10px]">
                   {slot.nameVi}
                 </span>
               </button>

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Tooltip } from "@heroui/react";
+import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 
 interface AppTooltipProps {
   content: ReactNode;
@@ -14,6 +15,12 @@ export function AppTooltip({
   children,
   placement = "bottom",
 }: AppTooltipProps) {
+  const device = useDeviceProfile();
+
+  if (!device.hasHover) {
+    return <>{children}</>;
+  }
+
   return (
     <Tooltip delay={220} closeDelay={60}>
       <Tooltip.Trigger className="inline-flex">{children}</Tooltip.Trigger>

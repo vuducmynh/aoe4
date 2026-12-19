@@ -16,19 +16,16 @@ import {
 import type { ResolvedComboLesson } from "@/domains/curriculum";
 import {
   evaluatePracticeInput,
-  isSafeAppNavKey,
-  isUiOverlayOrInputActive,
-  preventBrowserDefaultForPractice,
-  shouldIgnorePracticeKeyEvent,
-  snapshotFromKeyboardEvent,
-  snapshotFromMouseEvent,
   type DoubleTapState,
   type InputSnapshot,
 } from "@/domains/practice";
 import type { NormalizedKeyCombo } from "@/domains/rkp";
 import { useApp } from "@/features/app-shell/AppProvider";
-import { InteractiveKeyboard } from "@/features/keyboard";
+import { useDeviceProfile } from "@/features/device/useDeviceProfile";
+import { ResponsiveKeyboardSurface } from "@/features/keyboard";
 import { ArenaControlsBar } from "@/features/practice-shared/ArenaControlsBar";
+import { ArenaStage, type ArenaStageTone } from "@/features/practice-shared/ArenaStage";
+import { usePracticeInput } from "@/features/practice-shared/usePracticeInput";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
@@ -39,10 +36,18 @@ import { cn } from "@/shared/utils/cn";
 
 type ComboMode = "single" | "mix-all";
 
+interface ComboWrongInfo {
+  label: string;
+  code: string;
+  missingModifiers?: ("Ctrl" | "Shift" | "Alt")[];
+}
+
 function ComboPracticeInner() {
   const searchParams = useSearchParams();
   const initialId = searchParams.get("id");
   const initialMode = searchParams.get("mode");
+
+  const device = useDeviceProfile();
 
   const {
     resolvedCombos,
@@ -70,10 +75,9 @@ function ComboPracticeInner() {
   const [status, setStatus] = useState<
     "running" | "awaiting-double-tap" | "wrong" | "completed"
   >("running");
-  const [wrongInfo, setWrongInfo] = useState<{ label: string; code: string } | null>(null);
+  const [wrongInfo, setWrongInfo] = useState<ComboWrongInfo | null>(null);
   const [completedMs, setCompletedMs] = useState<number | null>(null);
   const [isNewRecord, setIsNewRecord] = useState(false);
-  const [pressedCodes, setPressedCodes] = useState<Set<string>>(new Set());
   const [completedCount, setCompletedCount] = useState(0);
   const [cleanStreak, setCleanStreak] = useState(0);
   const [stepMissCount, setStepMissCount] = useState(0);
@@ -83,6 +87,7 @@ function ComboPracticeInner() {
   const doubleTapRef = useRef<DoubleTapState | null>(null);
   const nextTimerRef = useRef<number | null>(null);
   const transitioningRef = useRef<boolean>(false);
+  const clearStickyRef = useRef<() => void>(() => {});
 
   const activeCombo: ResolvedComboLesson | undefined = useMemo(
     () => playableCombos.find((c) => c.id === selectedComboId) ?? playableCombos[0],
@@ -115,6 +120,7 @@ function ComboPracticeInner() {
       nextTimerRef.current = null;
     }
     transitioningRef.current = false;
+    clearStickyRef.current();
     setSelectedComboId(comboId);
     setStepIdx(0);
     setStatus("running");
@@ -182,6 +188,7 @@ function ComboPracticeInner() {
       if (result.status === "correct") {
         setWrongInfo(null);
         setStepMissCount(0);
+        clearStickyRef.current();
         const isLastStep = stepIdx >= activeCombo.steps.length - 1;
         if (isLastStep) {
           const totalMs = Date.now() - comboStartRef.current;
@@ -212,7 +219,11 @@ function ComboPracticeInner() {
         hadErrorRef.current = true;
         setCleanStreak(0);
         setStepMissCount((c) => c + 1);
-        setWrongInfo({ label: result.pressedLabel, code: result.pressedCode });
+        setWrongInfo({
+          label: result.pressedLabel,
+          code: result.pressedCode,
+          missingModifiers: result.missingModifiers,
+        });
         setStatus("wrong");
       }
     },
@@ -242,85 +253,29 @@ function ComboPracticeInner() {
     [activeCombo, playableCombos, preferences.soundEnabled, startCombo]
   );
 
+  const expectedCombos = useMemo(
+    () => currentStep?.combos ?? [],
+    [currentStep]
+  );
+
+  const {
+    pressedCodes,
+    stickyModifiers,
+    clearStickyModifiers,
+    handleVirtualKeyClick,
+  } = usePracticeInput({
+    enabled: Boolean(activeCombo && currentStep),
+    expectedCombos,
+    onInput: handleInput,
+    onArrowRight: () => stepComboBy(1),
+    onArrowLeft: () => stepComboBy(-1),
+  });
+
+  clearStickyRef.current = clearStickyModifiers;
+
   useEffect(() => {
-    const expectedCombos = currentStep?.combos ?? [];
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (shouldIgnorePracticeKeyEvent(e, expectedCombos)) return;
-
-      if (isSafeAppNavKey(e, expectedCombos, "ArrowRight")) {
-        e.preventDefault();
-        stepComboBy(1);
-        return;
-      }
-      if (isSafeAppNavKey(e, expectedCombos, "ArrowLeft")) {
-        e.preventDefault();
-        stepComboBy(-1);
-        return;
-      }
-
-      preventBrowserDefaultForPractice(e, expectedCombos);
-      if (e.repeat) return;
-      setPressedCodes((prev) => new Set(prev).add(e.code));
-      handleInput(snapshotFromKeyboardEvent(e));
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      setPressedCodes((prev) => {
-        const next = new Set(prev);
-        next.delete(e.code);
-        return next;
-      });
-    };
-
-    const onBlur = () => {
-      setPressedCodes(new Set());
-    };
-
-    const onMouseDown = (e: MouseEvent) => {
-      if (isUiOverlayOrInputActive(e.target)) return;
-      const snap = snapshotFromMouseEvent(e);
-      if (!snap) return;
-      e.preventDefault();
-      e.stopPropagation();
-      handleInput(snap);
-    };
-
-    const onAuxClick = (e: MouseEvent) => {
-      if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault();
-    };
-
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    window.addEventListener("keyup", onKeyUp, { capture: true });
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("mousedown", onMouseDown, { capture: true });
-    window.addEventListener("auxclick", onAuxClick, { capture: true });
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-      window.removeEventListener("keyup", onKeyUp, { capture: true });
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("mousedown", onMouseDown, { capture: true });
-      window.removeEventListener("auxclick", onAuxClick, { capture: true });
-    };
-  }, [currentStep, handleInput, stepComboBy]);
-
-  const handleVirtualKeyClick = (
-    code: string,
-    isMouse?: boolean,
-    mouseButton?: number
-  ) => {
-    if (!currentStep?.primary) return;
-    const matchTargetMod = currentStep.primary.code === code;
-    handleInput({
-      code,
-      isMouse: Boolean(isMouse),
-      mouseButton,
-      ctrl: matchTargetMod ? currentStep.primary.ctrl : false,
-      shift: matchTargetMod ? currentStep.primary.shift : false,
-      alt: matchTargetMod ? currentStep.primary.alt : false,
-      timestamp: Date.now(),
-    });
-  };
+    clearStickyModifiers();
+  }, [activeCombo?.id, stepIdx, clearStickyModifiers]);
 
   const revealAllSteps = status === "wrong" || status === "completed";
   const stepBadges = useMemo(() => {
@@ -378,6 +333,17 @@ function ComboPracticeInner() {
     [resolvedCombos, comboSearch]
   );
 
+  const stageTone: ArenaStageTone =
+    status === "completed"
+      ? "correct"
+      : status === "wrong"
+        ? "wrong"
+        : status === "awaiting-double-tap"
+          ? "double-tap"
+          : "idle";
+
+  const isTouch = device.inputModality === "touch";
+
   return (
     <div className="space-y-4">
       {/* Sleek HUD Toolbar */}
@@ -406,12 +372,12 @@ function ComboPracticeInner() {
             <AppTooltip
               content={`Lặp liên tục 1 bài để đóng đinh cơ bắp, hoặc trộn ngẫu nhiên ${playableCombos.length} combo`}
             >
-              <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
+              <div className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
                 <button
                   type="button"
                   onClick={() => setMode("single")}
                   className={cn(
-                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
+                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
                     mode === "single"
                       ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                       : "text-[var(--muted)]"
@@ -423,7 +389,7 @@ function ComboPracticeInner() {
                   type="button"
                   onClick={() => setMode("mix-all")}
                   className={cn(
-                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
+                    "touch-key inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
                     mode === "mix-all"
                       ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                       : "text-[var(--muted)]"
@@ -436,18 +402,18 @@ function ComboPracticeInner() {
           </>
         }
         rightSlot={
-          <div className="flex items-center gap-2 pr-1 text-xs">
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
+          <div className="flex shrink-0 items-center gap-2 pr-1 text-xs">
+            <span className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-emerald-500">
               <HugeiconsIcon icon={FlashIcon} size={14} />
               {completedCount}
             </span>
-            <span className="inline-flex items-center gap-1 font-semibold text-amber-500">
+            <span className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-amber-500">
               <HugeiconsIcon icon={FireIcon} size={14} />
               {cleanStreak}
             </span>
             {personalBestMs && (
               <AppTooltip content="Kỷ lục nhanh nhất của bạn cho combo này">
-                <span className="hidden items-center gap-1 font-mono text-sky-400 sm:inline-flex">
+                <span className="hidden h-8 shrink-0 items-center gap-1 whitespace-nowrap font-mono text-sky-400 sm:inline-flex">
                   <HugeiconsIcon icon={TrophyIcon} size={13} />
                   {(personalBestMs / 1000).toFixed(2)}s
                 </span>
@@ -460,7 +426,7 @@ function ComboPracticeInner() {
                     type="button"
                     onClick={() => startCombo(activeCombo.id)}
                     aria-label="Làm lại combo"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                    className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
                   >
                     <HugeiconsIcon icon={RefreshIcon} size={14} />
                   </button>
@@ -470,7 +436,7 @@ function ComboPracticeInner() {
                     type="button"
                     onClick={() => stepComboBy(1)}
                     aria-label="Combo tiếp theo"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                    className="touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
                   >
                     <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
                   </button>
@@ -495,17 +461,90 @@ function ComboPracticeInner() {
 
       {/* Open Atmospheric Combo Stage */}
       {activeCombo && (
-        <div className="flex flex-col items-center gap-4 py-2 text-center">
-          <div className="flex items-center gap-3">
-            <AoeIcon src={activeCombo.heroIcon} alt={activeCombo.titleVi} size={46} />
-            <div className="text-left">
-              <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
-                {activeCombo.titleVi}
-              </h1>
-              <p className="text-xs text-[var(--muted)]">{activeCombo.proTipVi}</p>
-            </div>
-          </div>
-
+        <ArenaStage
+          tone={stageTone}
+          iconSrc={activeCombo.heroIcon}
+          iconAlt={activeCombo.titleVi}
+          title={activeCombo.titleVi}
+          note={activeCombo.proTipVi}
+          compact
+          feedback={
+            <>
+              {status === "running" && currentStep && (
+                <span className="text-xs text-[var(--muted)]">
+                  Bước <strong className="text-amber-500">{stepIdx + 1}</strong>:{" "}
+                  <strong className="text-[var(--foreground)]">
+                    {currentStep.actionContextVi}
+                  </strong>
+                </span>
+              )}
+              {status === "awaiting-double-tap" && (
+                <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-400">
+                  {isTouch
+                    ? "Chạm đúp (1/2) — chạm thêm 1 lần nữa!"
+                    : "Bấm đúp (1/2) — thêm 1 lần nữa!"}
+                </span>
+              )}
+              {status === "wrong" && wrongInfo && currentStep && (
+                <>
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-rose-500">
+                    <HugeiconsIcon icon={CancelCircleIcon} size={16} />
+                    {wrongInfo.missingModifiers &&
+                    wrongInfo.missingModifiers.length > 0 ? (
+                      <span>
+                        Thiếu{" "}
+                        <code className="rounded bg-cyan-500/15 px-1 font-mono text-cyan-500">
+                          {wrongInfo.missingModifiers.join("+")}
+                        </code>
+                        !{" "}
+                        {isTouch
+                          ? `Chạm giữ ${wrongInfo.missingModifiers.join(" + ")} trước...`
+                          : ""}
+                      </span>
+                    ) : (
+                      <span>
+                        Nhầm{" "}
+                        <code className="rounded bg-rose-500/15 px-1 font-mono">
+                          {wrongInfo.label}
+                        </code>{" "}
+                        → Bước {stepIdx + 1}:
+                      </span>
+                    )}
+                    <KeycapBadge combo={currentStep.primary} size="sm" tone="accent" />
+                  </div>
+                  {stepMissCount >= 2 && (
+                    <span className="text-[11px] text-amber-500">
+                      {isTouch ? (
+                        "Chạm phím sáng vàng bên dưới hoặc nút mũi tên để đổi combo."
+                      ) : (
+                        <>
+                          Click phím sáng vàng bên dưới hoặc nhấn{" "}
+                          <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
+                            →
+                          </kbd>{" "}
+                          để đổi combo.
+                        </>
+                      )}
+                    </span>
+                  )}
+                </>
+              )}
+              {status === "completed" && completedMs !== null && (
+                <div className="flex flex-wrap items-center justify-center gap-2 text-sm font-bold text-emerald-500">
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={19} />
+                  <span className="font-mono">
+                    {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
+                  </span>
+                  {isNewRecord && (
+                    <Chip size="sm" color="warning" variant="soft">
+                      <Chip.Label className="font-bold">Kỷ lục mới!</Chip.Label>
+                    </Chip>
+                  )}
+                </div>
+              )}
+            </>
+          }
+        >
           {/* Step Chain */}
           <div className="flex flex-wrap items-center justify-center gap-2">
             {activeCombo.steps.map((step, idx) => {
@@ -525,7 +564,7 @@ function ComboPracticeInner() {
                   )}
                   <div
                     className={cn(
-                      "flex items-center gap-2 rounded-xl border px-3 py-2 transition-all",
+                      "flex items-center gap-2 rounded-xl border px-2.5 py-1.5 transition-all sm:px-3 sm:py-2",
                       isDone
                         ? "border-emerald-400/70 bg-emerald-500/15"
                         : isCurrent
@@ -574,61 +613,11 @@ function ComboPracticeInner() {
               );
             })}
           </div>
-
-          {/* Crisp Live Feedback Line */}
-          <div className="flex min-h-[30px] items-center justify-center">
-            {status === "running" && currentStep && (
-              <span className="text-xs text-[var(--muted)]">
-                Bước <strong className="text-amber-500">{stepIdx + 1}</strong>:{" "}
-                <strong className="text-[var(--foreground)]">
-                  {currentStep.actionContextVi}
-                </strong>
-              </span>
-            )}
-            {status === "awaiting-double-tap" && (
-              <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-400">
-                Bấm đúp (1/2) — thêm 1 lần nữa!
-              </span>
-            )}
-            {status === "wrong" && wrongInfo && currentStep && (
-              <div className="flex flex-col items-center gap-1">
-                <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-rose-500">
-                  <HugeiconsIcon icon={CancelCircleIcon} size={16} />
-                  <span>
-                    Nhầm <code className="rounded bg-rose-500/15 px-1 font-mono">{wrongInfo.label}</code> → Bước {stepIdx + 1}:
-                  </span>
-                  <KeycapBadge combo={currentStep.primary} size="sm" tone="accent" />
-                </div>
-                {stepMissCount >= 2 && (
-                  <span className="text-[11px] text-amber-500">
-                    Click phím sáng vàng bên dưới hoặc nhấn{" "}
-                    <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
-                      →
-                    </kbd>{" "}
-                    để đổi combo.
-                  </span>
-                )}
-              </div>
-            )}
-            {status === "completed" && completedMs !== null && (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-sm font-bold text-emerald-500">
-                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={19} />
-                <span className="font-mono">
-                  {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
-                </span>
-                {isNewRecord && (
-                  <Chip size="sm" color="warning" variant="soft">
-                    <Chip.Label className="font-bold">Kỷ lục mới!</Chip.Label>
-                  </Chip>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        </ArenaStage>
       )}
 
-      {/* Visual Keyboard */}
-      <InteractiveKeyboard
+      {/* Responsive Keyboard / Touch Surface */}
+      <ResponsiveKeyboardSurface
         targetCombos={targetCombos}
         pressedCodes={pressedCodes}
         correctCodes={correctCodes}
@@ -639,6 +628,7 @@ function ComboPracticeInner() {
         dimTargetHint={preferences.hintLevel === "fade" && !revealAllSteps}
         hideTargetHint={preferences.hintLevel === "hide" && !revealAllSteps}
         onKeyClick={handleVirtualKeyClick}
+        latchedModifiers={stickyModifiers}
         compact
       />
 
@@ -677,7 +667,7 @@ function ComboPracticeInner() {
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 className={cn(
-                  "flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
+                  "touch-key flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
                   combo.hasUnboundStep
                     ? "opacity-45 cursor-not-allowed border-dashed border-[var(--border)]"
                     : active

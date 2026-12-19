@@ -16,7 +16,12 @@ export type MatchResult =
   | { status: "ignore" }
   | { status: "awaiting-double-tap"; code: string }
   | { status: "correct"; matchedCombo: NormalizedKeyCombo }
-  | { status: "wrong"; pressedLabel: string; pressedCode: string };
+  | {
+      status: "wrong";
+      pressedLabel: string;
+      pressedCode: string;
+      missingModifiers?: ("Ctrl" | "Shift" | "Alt")[];
+    };
 
 export interface CommandMastery {
   id: string;

@@ -22,22 +22,18 @@ import {
 import { HOTKEY_CATEGORY_GROUPS } from "@/domains/curriculum";
 import {
   evaluatePracticeInput,
-  isSafeAppNavKey,
-  isUiOverlayOrInputActive,
   pickNextAdaptiveItem,
-  preventBrowserDefaultForPractice,
-  shouldIgnorePracticeKeyEvent,
-  snapshotFromKeyboardEvent,
-  snapshotFromMouseEvent,
   type DoubleTapState,
   type InputSnapshot,
   type PracticeAttemptRecord,
 } from "@/domains/practice";
 import { resolveCommandCombos, type NormalizedKeyCombo } from "@/domains/rkp";
 import { useApp } from "@/features/app-shell/AppProvider";
-import { InteractiveKeyboard } from "@/features/keyboard";
+import { useDeviceProfile } from "@/features/device/useDeviceProfile";
+import { ResponsiveKeyboardSurface } from "@/features/keyboard";
 import { ArenaControlsBar } from "@/features/practice-shared/ArenaControlsBar";
-import { AoeIcon } from "@/shared/ui/AoeIcon";
+import { ArenaStage } from "@/features/practice-shared/ArenaStage";
+import { usePracticeInput } from "@/features/practice-shared/usePracticeInput";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
 import { PillSelect, type PillSelectOption } from "@/shared/ui/PillSelect";
@@ -55,9 +51,22 @@ type FeedbackState =
   | { kind: "idle" }
   | { kind: "awaiting-double-tap"; code: string }
   | { kind: "correct"; reactionMs: number; matched: NormalizedKeyCombo }
-  | { kind: "wrong"; pressedLabel: string; pressedCode: string };
+  | {
+      kind: "wrong";
+      pressedLabel: string;
+      pressedCode: string;
+      missingModifiers?: ("Ctrl" | "Shift" | "Alt")[];
+    };
 
 const SPRINT_GOAL = 20;
+
+function getMainKeyToken(combo?: NormalizedKeyCombo | null): string {
+  if (!combo) return "";
+  const nonMods = combo.tokens.filter(
+    (t) => t !== "Ctrl" && t !== "Shift" && t !== "Alt" && t !== "×2"
+  );
+  return nonMods[nonMods.length - 1] ?? combo.shortLabel;
+}
 
 function SoloPracticeInner() {
   const searchParams = useSearchParams();
@@ -73,6 +82,9 @@ function SoloPracticeInner() {
     recordAttempt,
   } = useApp();
 
+  const device = useDeviceProfile();
+  const isTouch = device.inputModality === "touch";
+
   const [category, setCategory] = useState<TacticalCategoryId | "all" | "weak">(
     focusParam === "weak" ? "weak" : "all"
   );
@@ -80,7 +92,6 @@ function SoloPracticeInner() {
   const [roundFinished, setRoundFinished] = useState(false);
   const [currentTarget, setCurrentTarget] = useState<SoloTarget | null>(null);
   const [feedback, setFeedback] = useState<FeedbackState>({ kind: "idle" });
-  const [pressedCodes, setPressedCodes] = useState<Set<string>>(new Set());
   const [history, setHistory] = useState<PracticeAttemptRecord[]>([]);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
@@ -91,6 +102,7 @@ function SoloPracticeInner() {
   const advanceTimerRef = useRef<number | null>(null);
   const transitioningRef = useRef<boolean>(false);
   const wrongOnCurrentRef = useRef<boolean>(false);
+  const clearStickyRef = useRef<() => void>(() => {});
 
   const allActivePool = useMemo<SoloTarget[]>(() => {
     const list: SoloTarget[] = [];
@@ -167,6 +179,7 @@ function SoloPracticeInner() {
       setCurrentTarget(next);
       setFeedback({ kind: "idle" });
       setMissCountOnCurrent(0);
+      clearStickyRef.current();
       doubleTapRef.current = null;
       wrongOnCurrentRef.current = false;
       startedAtRef.current = Date.now();
@@ -269,6 +282,7 @@ function SoloPracticeInner() {
           kind: "wrong",
           pressedLabel: result.pressedLabel,
           pressedCode: result.pressedCode,
+          missingModifiers: result.missingModifiers,
         });
         if (!wrongOnCurrentRef.current) {
           wrongOnCurrentRef.current = true;
@@ -300,98 +314,30 @@ function SoloPracticeInner() {
     ]
   );
 
-  useEffect(() => {
-    const expectedCombos = currentTarget?.combos ?? [];
+  const expectedCombos = useMemo(
+    () => currentTarget?.combos ?? [],
+    [currentTarget]
+  );
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (shouldIgnorePracticeKeyEvent(e, expectedCombos)) return;
-
-      // Press Enter on Sprint summary to start a new round immediately
-      if (roundFinished) {
-        if (isSafeAppNavKey(e, [], "Enter")) {
-          e.preventDefault();
-          restartSession();
+  const {
+    pressedCodes,
+    stickyModifiers,
+    clearStickyModifiers,
+    handleVirtualKeyClick,
+  } = usePracticeInput({
+    enabled: !roundFinished,
+    expectedCombos,
+    onInput: handleInput,
+    onArrowRight: currentTarget
+      ? () => {
+          playPracticeSound("skip", preferences.soundEnabled);
+          loadNextQuestion(currentTarget.id);
         }
-        return;
-      }
-
-      // Safe non-conflicting skip with ArrowRight
-      if (currentTarget && isSafeAppNavKey(e, expectedCombos, "ArrowRight")) {
-        e.preventDefault();
-        playPracticeSound("skip", preferences.soundEnabled);
-        loadNextQuestion(currentTarget.id);
-        return;
-      }
-
-      preventBrowserDefaultForPractice(e, expectedCombos);
-      if (e.repeat) return;
-      setPressedCodes((prev) => new Set(prev).add(e.code));
-      handleInput(snapshotFromKeyboardEvent(e));
-    };
-
-    const onKeyUp = (e: KeyboardEvent) => {
-      setPressedCodes((prev) => {
-        const next = new Set(prev);
-        next.delete(e.code);
-        return next;
-      });
-    };
-
-    const onBlur = () => {
-      setPressedCodes(new Set());
-    };
-
-    const onMouseDown = (e: MouseEvent) => {
-      if (isUiOverlayOrInputActive(e.target) || roundFinished) return;
-      const snap = snapshotFromMouseEvent(e);
-      if (!snap) return;
-      e.preventDefault();
-      e.stopPropagation();
-      handleInput(snap);
-    };
-
-    const onAuxClick = (e: MouseEvent) => {
-      if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault();
-    };
-
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    window.addEventListener("keyup", onKeyUp, { capture: true });
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("mousedown", onMouseDown, { capture: true });
-    window.addEventListener("auxclick", onAuxClick, { capture: true });
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, { capture: true });
-      window.removeEventListener("keyup", onKeyUp, { capture: true });
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("mousedown", onMouseDown, { capture: true });
-      window.removeEventListener("auxclick", onAuxClick, { capture: true });
-    };
-  }, [
-    currentTarget,
-    handleInput,
-    loadNextQuestion,
-    preferences.soundEnabled,
-    restartSession,
-    roundFinished,
-  ]);
-
-  const handleVirtualKeyClick = (
-    code: string,
-    isMouse?: boolean,
-    mouseButton?: number
-  ) => {
-    if (!currentTarget) return;
-    const matchTargetMod = currentTarget.primary.code === code;
-    handleInput({
-      code,
-      isMouse: Boolean(isMouse),
-      mouseButton,
-      ctrl: matchTargetMod ? currentTarget.primary.ctrl : false,
-      shift: matchTargetMod ? currentTarget.primary.shift : false,
-      alt: matchTargetMod ? currentTarget.primary.alt : false,
-      timestamp: Date.now(),
-    });
-  };
+      : undefined,
+    onEnter: roundFinished ? () => restartSession() : undefined,
+    allowEnterWhenDisabled: roundFinished,
+  });
+  clearStickyRef.current = clearStickyModifiers;
 
   const correctCodes = useMemo(() => {
     const s = new Set<string>();
@@ -452,7 +398,7 @@ function SoloPracticeInner() {
             />
 
             <AppTooltip content="Chế độ lượt 20 câu (có bảng tổng kết) hoặc luyện vô tận">
-              <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
+              <div className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -488,22 +434,22 @@ function SoloPracticeInner() {
           </>
         }
         rightSlot={
-          <div className="flex items-center gap-2.5 pr-1 text-xs">
+          <div className="flex items-center gap-2 pr-0.5 text-xs sm:gap-2.5 sm:pr-1">
             {sessionMode === "sprint20" && (
-              <span className="font-mono font-bold text-amber-500">
+              <span className="shrink-0 whitespace-nowrap font-mono font-bold text-amber-500">
                 {Math.min(history.length, SPRINT_GOAL)}/{SPRINT_GOAL}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-emerald-500">
               <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} />
               {sessionStats.ok}/{sessionStats.total}
             </span>
-            <span className="inline-flex items-center gap-1 font-semibold text-amber-500">
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold text-amber-500">
               <HugeiconsIcon icon={FireIcon} size={14} />
               {streak}
             </span>
             {sessionStats.avgMs > 0 && (
-              <span className="hidden font-mono text-sky-400 sm:inline">
+              <span className="hidden shrink-0 whitespace-nowrap font-mono text-sky-400 sm:inline">
                 {sessionStats.avgMs}ms
               </span>
             )}
@@ -513,7 +459,7 @@ function SoloPracticeInner() {
                   type="button"
                   onClick={() => restartSession()}
                   aria-label="Làm lại lượt"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
                 >
                   <HugeiconsIcon icon={RefreshIcon} size={14} />
                 </button>
@@ -594,7 +540,7 @@ function SoloPracticeInner() {
           <div className="flex flex-wrap justify-center gap-2.5 pt-1">
             <Button variant="primary" onPress={() => restartSession()} className="font-bold">
               <HugeiconsIcon icon={RefreshIcon} size={15} />
-              Chơi lượt mới (Enter)
+              Chơi lượt mới{device.showDesktopShortcuts ? " (Enter)" : ""}
             </Button>
             {weakCount > 0 && (
               <Button variant="secondary" onPress={() => restartSession("weak")}>
@@ -617,137 +563,140 @@ function SoloPracticeInner() {
           </Button>
         </div>
       ) : (
-        <div className="relative flex flex-1 flex-col items-center justify-center gap-4 py-4 sm:py-6">
-          {/* Subtle Ambient State Halo behind the Emblem */}
-          <div
-            aria-hidden
-            className={cn(
-              "pointer-events-none absolute top-1/2 left-1/2 -z-10 h-56 w-56 -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl transition-colors duration-200",
-              feedback.kind === "correct"
-                ? "bg-emerald-500/25"
-                : feedback.kind === "wrong"
-                  ? "bg-rose-500/25"
-                  : feedback.kind === "awaiting-double-tap"
-                    ? "bg-sky-500/25"
-                    : "bg-amber-500/12"
-            )}
-          />
+        <ArenaStage
+          tone={
+            feedback.kind === "correct"
+              ? "correct"
+              : feedback.kind === "wrong"
+                ? "wrong"
+                : feedback.kind === "awaiting-double-tap"
+                  ? "double-tap"
+                  : "idle"
+          }
+          iconSrc={currentTarget.meta.icon}
+          iconAlt={currentTarget.meta.nameVi}
+          title={currentTarget.meta.nameVi}
+          subtitle={currentTarget.meta.nameEn}
+          feedback={
+            <>
+              {feedback.kind === "idle" && (
+                <div className="flex items-center gap-2.5">
+                  {preferences.hintLevel === "show" && (
+                    <KeycapBadge combo={currentTarget.primary} size="lg" tone="accent" />
+                  )}
+                  {preferences.hintLevel === "fade" && (
+                    <KeycapBadge
+                      combo={currentTarget.primary}
+                      size="md"
+                      tone="muted"
+                      className="opacity-35"
+                    />
+                  )}
+                  {preferences.hintLevel === "hide" && (
+                    <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-3.5 py-1 text-xs font-medium text-[var(--muted)]">
+                      {isTouch ? "Chạm phím bên dưới..." : "Nhấn phím trên bàn phím..."}
+                    </span>
+                  )}
 
-          {/* Emblem + Vietnamese Command Focus */}
-          <div className="flex flex-col items-center gap-3 text-center">
-            <AoeIcon
-              src={currentTarget.meta.icon}
-              alt={currentTarget.meta.nameVi}
-              size={72}
-              rounded="lg"
-              className={cn(
-                "transition-transform duration-150 shadow-xl ring-2",
-                feedback.kind === "correct"
-                  ? "scale-105 ring-emerald-400"
-                  : feedback.kind === "wrong"
-                    ? "animate-shake ring-rose-400"
-                    : "ring-amber-400/45"
-              )}
-            />
-
-            <div>
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                {currentTarget.meta.nameVi}
-              </h1>
-              <div className="mt-0.5 text-xs text-[var(--muted)]">
-                {currentTarget.meta.nameEn}
-              </div>
-            </div>
-          </div>
-
-          {/* Crisp Feedback / Keycap Prompt Row */}
-          <div className="flex min-h-[44px] flex-col items-center justify-center gap-1.5">
-            {feedback.kind === "idle" && (
-              <div className="flex items-center gap-2.5">
-                {preferences.hintLevel === "show" && (
-                  <KeycapBadge combo={currentTarget.primary} size="lg" tone="accent" />
-                )}
-                {preferences.hintLevel === "fade" && (
-                  <KeycapBadge
-                    combo={currentTarget.primary}
-                    size="md"
-                    tone="muted"
-                    className="opacity-35"
-                  />
-                )}
-                {preferences.hintLevel === "hide" && (
-                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-3.5 py-1 text-xs font-medium text-[var(--muted)]">
-                    Nhấn phím trên bàn phím...
-                  </span>
-                )}
-
-                <AppTooltip content="Bỏ qua phím này (→)">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playPracticeSound("skip", preferences.soundEnabled);
-                      loadNextQuestion(currentTarget.id);
-                    }}
-                    aria-label="Bỏ qua"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)] cursor-pointer"
-                  >
-                    <HugeiconsIcon icon={ArrowRight01Icon} size={16} />
-                  </button>
-                </AppTooltip>
-              </div>
-            )}
-
-            {feedback.kind === "awaiting-double-tap" && (
-              <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3.5 py-1 text-xs font-bold text-sky-400">
-                Bấm đúp (1/2) — thêm 1 lần nữa!
-              </span>
-            )}
-
-            {feedback.kind === "correct" && (
-              <div className="flex items-center gap-2 text-emerald-500">
-                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} strokeWidth={2.2} />
-                <KeycapBadge combo={feedback.matched} size="md" tone="success" />
-                <span className="font-mono text-sm font-bold">
-                  {feedback.reactionMs}ms
-                </span>
-              </div>
-            )}
-
-            {feedback.kind === "wrong" && (
-              <div className="flex flex-col items-center gap-1.5 text-center">
-                <div className="flex flex-wrap items-center justify-center gap-2 text-rose-500">
-                  <HugeiconsIcon icon={CancelCircleIcon} size={18} strokeWidth={2.2} />
-                  <span className="text-xs font-bold">
-                    Nhầm <code className="rounded bg-rose-500/15 px-1 font-mono">{feedback.pressedLabel}</code> → Đúng:
-                  </span>
-                  <KeycapBadge combo={currentTarget.primary} size="md" tone="accent" />
+                  <AppTooltip content="Bỏ qua phím này (→)">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPracticeSound("skip", preferences.soundEnabled);
+                        loadNextQuestion(currentTarget.id);
+                      }}
+                      aria-label="Bỏ qua"
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)] cursor-pointer"
+                    >
+                      <HugeiconsIcon icon={ArrowRight01Icon} size={16} />
+                    </button>
+                  </AppTooltip>
                 </div>
-                <p className="max-w-lg text-xs text-[var(--muted)]">
-                  {currentTarget.meta.valdemarNoteVi}
-                </p>
-                {missCountOnCurrent >= 2 && (
-                  <p className="text-[11px] font-medium text-amber-500">
-                    Gợi ý: bấm lại đúng phím sáng vàng, click trực tiếp trên bàn phím ảo, hoặc nhấn{" "}
-                    <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
-                      →
-                    </kbd>{" "}
-                    để bỏ qua.
+              )}
+
+              {feedback.kind === "awaiting-double-tap" && (
+                <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3.5 py-1 text-xs font-bold text-sky-400">
+                  Bấm đúp (1/2) — thêm 1 lần nữa!
+                </span>
+              )}
+
+              {feedback.kind === "correct" && (
+                <div className="flex items-center gap-2 text-emerald-500">
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} strokeWidth={2.2} />
+                  <KeycapBadge combo={feedback.matched} size="md" tone="success" />
+                  <span className="font-mono text-sm font-bold">
+                    {feedback.reactionMs}ms
+                  </span>
+                </div>
+              )}
+
+              {feedback.kind === "wrong" && (
+                <div className="flex flex-col items-center gap-1.5 text-center">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-rose-500">
+                    <HugeiconsIcon icon={CancelCircleIcon} size={18} strokeWidth={2.2} />
+                    <span className="text-xs font-bold">
+                      Nhầm{" "}
+                      <code className="rounded bg-rose-500/15 px-1 font-mono">
+                        {feedback.pressedLabel}
+                      </code>{" "}
+                      → Đúng:
+                    </span>
+                    <KeycapBadge combo={currentTarget.primary} size="md" tone="accent" />
+                  </div>
+                  {feedback.missingModifiers && feedback.missingModifiers.length > 0 && (
+                    <p className="rounded-full border border-sky-400/50 bg-sky-500/12 px-3 py-0.5 text-xs font-bold text-sky-600 dark:text-sky-300">
+                      Thiếu {feedback.missingModifiers.join(" + ")}!{" "}
+                      {isTouch
+                        ? `Chạm giữ ${feedback.missingModifiers.join(" + ")} trước rồi bấm ${getMainKeyToken(currentTarget.primary)}`
+                        : `Giữ ${feedback.missingModifiers.join(" + ")} rồi bấm ${getMainKeyToken(currentTarget.primary)}`}
+                    </p>
+                  )}
+                  <p className="max-w-lg text-xs text-[var(--muted)]">
+                    {currentTarget.meta.valdemarNoteVi}
                   </p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+                  {missCountOnCurrent >= 2 && (
+                    <p className="text-[11px] font-medium text-amber-500">
+                      {isTouch ? (
+                        <>
+                          Gợi ý: chạm phím sáng vàng bên dưới hoặc{" "}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playPracticeSound("skip", preferences.soundEnabled);
+                              loadNextQuestion(currentTarget.id);
+                            }}
+                            className="font-bold underline cursor-pointer"
+                          >
+                            Bỏ qua →
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          Gợi ý: bấm lại đúng phím sáng vàng, click trực tiếp trên bàn phím ảo, hoặc nhấn{" "}
+                          <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 font-mono text-[10px]">
+                            →
+                          </kbd>{" "}
+                          để bỏ qua.
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
+          }
+        />
       )}
 
-      {/* Mechanical Visual Keyboard + Mouse */}
+      {/* Mechanical Visual Keyboard / Tactical Touch Pad */}
       {!roundFinished && (
         <div className="space-y-2">
-          <InteractiveKeyboard
+          <ResponsiveKeyboardSurface
             targetCombos={currentTarget ? [currentTarget.primary] : []}
             pressedCodes={pressedCodes}
             correctCodes={correctCodes}
             wrongCodes={wrongCodes}
+            latchedModifiers={stickyModifiers}
             showZoneColors={preferences.hintLevel !== "hide" || revealOnKeyboard}
             showValdemarHints={revealOnKeyboard}
             dimTargetHint={dimHint}
