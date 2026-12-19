@@ -11,7 +11,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/town-center.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím trung lập khóa cứng ở giữa bàn phím (5), chia đôi khu Quân (1–4) và Nhà sản xuất (6–0). Kết hợp camera 'Chỉ chọn' để bấm 5 → Q xin dân liên tục mà không giật màn hình.",
+      "Khóa cứng ở giữa bàn phím, chia đôi khu Quân và Nhà sản xuất; kết hợp camera 'Chỉ chọn' để xin dân liên tục không giật màn hình.",
     zone: "center-tc",
     priority: 1,
   },
@@ -24,7 +24,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/capital-town-center.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Bấm đúp phím 5 để kéo góc máy tức thì về Nhà chính Thủ đô, dùng trong kỹ thuật Đảo góc máy (Unit Cycling) giữa Trinh sát và Nhà chính đầu trận.",
+      "Kéo góc máy tức thì về Nhà chính Thủ đô trong kỹ thuật Đảo góc máy (Unit Cycling) đầu trận.",
     zone: "center-tc",
     priority: 1,
   },
@@ -37,7 +37,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/idle-villager.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Đặt ngay góc trên phím Tab (` / ~), rất dễ với tới. Mục DUY NHẤT Valdemar để 'Chọn và định tâm camera' để nhảy thẳng tới giao việc ngay.",
+      "Mục duy nhất Valdemar để 'Chọn và định tâm camera' để nhảy thẳng tới giao việc ngay.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -50,7 +50,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/keep.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Dành riêng khi chơi Delhi có công nghệ 'Pháo đài làng': giữ thêm Ctrl bấm đúng phím 5 để xin dân từ Thành lũy theo trí nhớ cơ bắp TC (civ khác không cần).",
+      "Dành riêng cho Delhi có công nghệ 'Pháo đài làng' để xin dân từ Thành lũy theo cùng trí nhớ cơ bắp TC.",
     zone: "center-tc",
     priority: 2,
   },
@@ -63,7 +63,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/market.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Nằm cuối hàng phím số sản xuất (6–0) để mua/bán tài nguyên khẩn cấp hoặc xin Thương nhân không cần lia camera về nhà.",
+      "Mua/bán tài nguyên khẩn cấp hoặc xin Thương nhân không cần lia camera về nhà.",
     zone: "right-prod",
     priority: 2,
   },
@@ -91,7 +91,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/resources/food.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Đang đẩy Trường cung binh Anh ngoài mặt trận, bấm Ctrl+F lấy ngay 1 dân làm thực lên xây Tiền đồn mà KHÔNG cần lia camera về nhà.",
+      "Rút nhanh 1 dân lương thực lên xây Tiền đồn ngoài mặt trận mà không cần lia camera về nhà.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -104,7 +104,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/resources/wood.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+W (Wood) — rút nhanh 1 dân gỗ ra xây Nhà ở, nhà quân hoặc bổ sung Trại đốn gỗ mới không cần quay camera.",
+      "Rút nhanh 1 dân gỗ ra xây Nhà ở, nhà quân hoặc Trại đốn gỗ không cần quay camera.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -117,7 +117,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/resources/gold.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+G (Gold) — gọi nhanh 1 dân vàng chuyển mỏ hoặc xây công trình lên đời không cần kéo màn hình về bãi vàng.",
+      "Gọi nhanh 1 dân vàng chuyển mỏ hoặc xây công trình lên đời không cần kéo màn hình về bãi vàng.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -130,7 +130,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/resources/stone.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+S (Stone) — lấy ngay 1 dân đang đào đá đi xây Nhà chính thứ 2, Tường đá hoặc Thành lũy mà không cần quay camera về nhà.",
+      "Gọi ngay 1 dân đào đá đi xây Nhà chính thứ 2, Tường đá hoặc Thành lũy không cần quay camera.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -145,7 +145,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/barracks.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím 6: Chọn tất cả Nhà lính không cần gán nhóm. Khi đánh căn cứ tiền phương (Proxy Base), gán Ctrl+6 để ghi đè chỉ xin quân ở tiền tuyến; xóa bằng click đất trống + Ctrl+6.",
+      "Chọn toàn bộ Nhà lính không giật camera; khi đánh Proxy Base, gán nhóm 6 ghi đè chỉ xin quân tiền tuyến.",
     zone: "right-prod",
     priority: 1,
   },
@@ -158,7 +158,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/archery-range.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím 7: Chọn toàn bộ Trường bắn để xả quân tầm xa ngay giữa giao tranh không giật camera; hỗ trợ gán Ctrl+7 ghi đè cho nhà tiền phương.",
+      "Xả quân tầm xa giữa giao tranh không giật camera; hỗ trợ gán nhóm 7 ghi đè cho nhà tiền phương.",
     zone: "right-prod",
     priority: 1,
   },
@@ -171,7 +171,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/stable.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím 8: Chọn tất cả Chuồng ngựa để ra Kỵ sĩ / Hiệp sĩ tức thì; hỗ trợ ghi đè nhóm Ctrl+8 cho chuồng tiền phương.",
+      "Ra Kỵ sĩ / Hiệp sĩ tức thì không giật camera; hỗ trợ gán nhóm 8 ghi đè cho chuồng tiền phương.",
     zone: "right-prod",
     priority: 1,
   },
@@ -184,7 +184,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/siege-workshop.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím 9: Chọn toàn bộ Xưởng công thành không giật camera để xả máy công thành ngay giữa giao tranh.",
+      "Xả máy công thành ngay giữa giao tranh không giật camera.",
     zone: "right-prod",
     priority: 1,
   },
@@ -199,7 +199,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/military-buildings.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Valdemar không dùng F1 để duyệt từng nhà quân, mà chỉ bấm F1 + chuột phải đặt chung Điểm tập kết (Rally Point) cho mọi nhà quân.",
+      "Cắm chung Điểm tập kết (Rally Point) cho mọi nhà quân cùng lúc bằng chuột phải.",
     zone: "top-fkeys",
     priority: 1,
   },
@@ -212,7 +212,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/economy-buildings.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "F2 rồi bấm Tab duyệt nhanh Nhà xay lương, Trại đốn gỗ, Trại khai thác để nâng cấp kinh tế không cần quay camera về nhà.",
+      "Kết hợp Tab duyệt nhanh Nhà xay lương, Trại đốn gỗ, Trại khai thác để nâng cấp không cần quay camera.",
     zone: "top-fkeys",
     priority: 1,
   },
@@ -225,7 +225,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/university.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "F3 + Tab duyệt nhanh Lò rèn, Đại học để bấm nâng cấp công/giáp tức thì giữa trận.",
+      "Kết hợp Tab duyệt nhanh Lò rèn, Đại học để bấm nâng cấp công/giáp tức thì giữa trận.",
     zone: "top-fkeys",
     priority: 1,
   },
@@ -238,7 +238,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/wonder.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "F4: Chọn nhanh Cột mốc (Landmarks), Kỳ quan và Nhà chính Thủ đô — chỉ thực sự cần tùy từng nền văn minh.",
+      "Chọn nhanh Cột mốc, Kỳ quan và Nhà chính Thủ đô — hữu ích tùy nền văn minh.",
     zone: "top-fkeys",
     priority: 2,
   },
@@ -251,7 +251,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/monastery.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Cố tình để chế độ XOAY VÒNG (không chọn tất cả): khi có 2 Tu viện/Thánh đường, bấm F5 cắm điểm ra Thánh tích 1, bấm F5 lần nữa sang nhà thứ 2 cắm ra Thánh tích khác!",
+      "Để chế độ xoay vòng riêng lẻ để cắm điểm ra Thánh tích khác nhau cho từng Tu viện/Thánh đường.",
     zone: "top-fkeys",
     priority: 1,
   },
@@ -264,7 +264,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/buildings/keep.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "F6 xoay vòng qua từng Thành lũy riêng lẻ (khác với Ctrl+5 chọn tất cả Thành lũy cùng lúc).",
+      "Xoay vòng qua từng Thành lũy riêng lẻ (khác với chọn tất cả Thành lũy cùng lúc).",
     zone: "top-fkeys",
     priority: 2,
   },
@@ -279,7 +279,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/spearman.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Gán sẵn phím 1: nếu nhóm điều khiển 1 đang trống, bấm 1 gọi ngay toàn bộ Lính giáo & Quân binh. Khi cần tách quân, gán Ctrl+1 để ghi đè nhóm 1.",
+      "Khi nhóm 1 trống sẽ gọi toàn bộ Lính giáo & Quân binh; cần tách quân thì gán nhóm 1 để ghi đè.",
     zone: "left-army",
     priority: 1,
   },
@@ -292,7 +292,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/archer.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Gán sẵn phím 2 cho toàn bộ quân đánh xa khi nhóm 2 trống — tiện tách tuyến sau bắn tập trung (target-fire) hoặc vừa bắn vừa lùi.",
+      "Gọi toàn bộ quân đánh xa khi nhóm 2 trống — tiện tách tuyến sau bắn tập trung hoặc vừa bắn vừa lùi.",
     zone: "left-army",
     priority: 1,
   },
@@ -305,7 +305,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/mangonel.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Gán sẵn phím 3 cho vũ khí công thành (đầu trận Valdemar hay ghi đè nhóm 3 cho Lính do thám, giữa trận gỡ nhóm 3 để gọi thẳng Công thành).",
+      "Gọi toàn bộ công thành khi nhóm 3 trống (đầu trận hay gán tạm nhóm 3 cho Trinh sát, giữa trận gỡ ra).",
     zone: "left-army",
     priority: 1,
   },
@@ -318,7 +318,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/knight.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Gán sẵn phím 4 cho Kỵ binh. Nhờ tắt 'Nhóm độc quyền', bạn có thể cho Lính do thám nằm chung ở cả nhóm 3 và nhóm 4 để mở tầm nhìn cho kỵ binh lao vào.",
+      "Gọi toàn bộ Kỵ binh khi nhóm 4 trống; có thể ghép thêm Trinh sát mở tầm nhìn khi lao vào.",
     zone: "left-army",
     priority: 1,
   },
@@ -331,7 +331,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/all-naval-military.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Nằm trên cùng cột trái Ctrl+Q / Ctrl+A / Ctrl+Z — một động tác ngón út thẳng hàng cực tự nhiên để gọi toàn bộ tàu chiến.",
+      "Gọi toàn bộ tàu chiến nhanh ở đầu cột trái quân sự.",
     zone: "left-ctrl",
     priority: 2,
   },
@@ -344,7 +344,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/all-military.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+A nằm giữa bộ ba thẳng hàng cột trái (Q–A–Z), gọi tức thì toàn bộ quân đội khi dồn tổng lực hoặc phòng thủ khẩn.",
+      "Gọi tức thì toàn bộ quân đội khi dồn tổng lực hoặc phòng thủ khẩn.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -356,7 +356,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "army-select",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+Z — cú bấm cực nhanh bằng ngón út ở đáy cột trái để gom sạch lính đứng không kéo thẳng ra chiến tuyến.",
+      "Gom sạch lính đang đứng không để kéo thẳng ra chiến tuyến.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -369,7 +369,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/monk.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím Caps Lock: gọi cực nhanh Thầy tu / Giáo sĩ cấp cao đi nhặt Thánh tích hoặc chiếm Địa điểm thiêng mà màn hình KHÔNG bị giật về Nhà nguyện Aachen.",
+      "Gọi nhanh Thầy tu / Giáo sĩ nhặt Thánh tích hoặc chiếm Địa điểm thiêng mà không bị giật màn hình về Nhà nguyện Aachen.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -382,7 +382,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/units/scout.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Gán trên nút hông trên của chuột (Mouse 5 / MouseX2) trong file Valdy.rkp để xoay nhanh sang Lính do thám mà không tốn nhóm phím số.",
+      "Xoay nhanh sang Lính do thám mà không tốn nhóm phím số.",
     zone: "mouse",
     priority: 2,
   },
@@ -397,7 +397,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/event-alert.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím Space dưới ngón cái: nghe tiếng kèn báo bị tập kích là gõ Space nhảy thẳng camera tới hiện trường.",
+      "Nghe tiếng kèn báo bị tập kích thì nhảy thẳng camera tới hiện trường.",
     zone: "thumb-utility",
     priority: 1,
   },
@@ -410,7 +410,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/abilities/cancel.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Đầu ngón cái từ Space chạm thẳng lên B để rút bớt 1 dân/lính đang xếp hàng lấy lại tài nguyên tối ưu lên đời.",
+      "Rút bớt 1 dân/lính cuối hàng đợi để lấy lại tài nguyên tối ưu lên đời.",
     zone: "thumb-utility",
     priority: 1,
   },
@@ -423,7 +423,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/abilities/cancel.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Từ B lướt nhẹ đầu ngón cái sang N để hủy sạch hàng đợi của toàn bộ nhà đang chọn.",
+      "Hủy sạch hàng đợi của toàn bộ công trình đang chọn.",
     zone: "thumb-utility",
     priority: 1,
   },
@@ -435,7 +435,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "queue-reaction",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím Tab phối hợp cùng F2 (nhà kinh tế), F3 (Lò rèn/Đại học) hoặc tách lệnh khi đang chọn hỗn hợp nhiều loại quân.",
+      "Phối hợp cùng nhóm nhà kinh tế/công nghệ hoặc tách lệnh khi đang chọn nhiều loại quân.",
     zone: "left-ctrl",
     priority: 1,
   },
@@ -447,7 +447,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "queue-reaction",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Ctrl+Tab lùi lại nhóm công trình/binh chủng trước đó nếu bấm Tab quá tay.",
+      "Lùi lại nhóm công trình/binh chủng trước đó khi chuyển quá tay.",
     zone: "left-ctrl",
     priority: 2,
   },
@@ -460,7 +460,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/minimap-zoom.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím M phóng to/thu nhỏ minimap nhanh khi đánh đồng đội bản đồ rộng.",
+      "Phóng to/thu nhỏ minimap nhanh khi đánh bản đồ rộng.",
     zone: "thumb-utility",
     priority: 3,
   },
@@ -472,7 +472,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "queue-reaction",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím chuẩn AOE4 (Y) mở bảng lệnh phụ: bộ binh dựng công thành thực địa (Trục phá), xem nâng cấp Xưởng công thành và Bến tàu.",
+      "Mở bảng lệnh phụ: bộ binh dựng công thành thực địa (Trục phá), nâng cấp Xưởng công thành và Bến tàu.",
     zone: "other",
     priority: 1,
     aliases: ["y", "secondary", "bang phu", "field siege", "ram", "truc pha", "siege engineering"],
@@ -537,7 +537,8 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Add selected unit(s) to control group 1",
     category: "control-groups",
     defaultIncluded: true,
-    valdemarNoteVi: "Shift+1 cộng thêm tiếp viện vào nhóm 1 mà không mất lính cũ.",
+    valdemarNoteVi:
+      "Cộng thêm tiếp viện vào nhóm 1 mà không mất lính cũ.",
     zone: "left-army",
     priority: 2,
     aliases: ["shift 1", "them quan"],
@@ -573,7 +574,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     nameEn: "Remove selected units from all control groups",
     category: "control-groups",
     defaultIncluded: true,
-    valdemarNoteVi: "Ctrl+Backspace rút nhanh nhóm quân tách lẻ khỏi toàn bộ nhóm điều khiển cũ.",
+    valdemarNoteVi: "Rút nhanh nhóm quân tách lẻ khỏi toàn bộ nhóm điều khiển cũ.",
     zone: "other",
     priority: 2,
     aliases: ["ctrl bksp", "ctrl backspace", "go nhom", "xoa nhom", "remove"],
@@ -588,7 +589,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "queue-reaction",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Nút hông dưới Mouse 4 căn giữa camera ngay vào đơn vị đang chọn mà không cần nhấp đúp nhóm.",
+      "Căn giữa camera ngay vào đơn vị đang chọn mà không cần nhấp đúp nhóm.",
     zone: "mouse",
     priority: 2,
     aliases: ["m4", "mouse 4", "dinh tam", "can giua", "focus"],
@@ -601,7 +602,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "army-select",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím End chọn toàn bộ đơn vị trên bản đồ — đặt xa ở cụm điều hướng để tránh bấm nhầm, hữu ích đầu trận Du mục (Nomad).",
+      "Chọn toàn bộ đơn vị trên bản đồ — đặt xa tránh bấm nhầm, hữu ích đầu trận Du mục (Nomad).",
     zone: "other",
     priority: 2,
     aliases: ["end", "nomad", "tat ca don vi", "select all"],
@@ -614,7 +615,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     category: "army-select",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím phẩy (,) xoay vòng từng đơn vị quân nhàn rỗi một — kết hợp với Ctrl+Z gom toàn bộ quân nhàn rỗi.",
+      "Xoay vòng từng đơn vị quân nhàn rỗi một khi không muốn gom toàn bộ quân nhàn rỗi.",
     zone: "other",
     priority: 2,
     aliases: [",", "comma", "phay", "quan roi", "idle military"],
@@ -628,7 +629,7 @@ export const COMMANDS_CATALOG: Record<string, HotkeyCommandMeta> = {
     icon: "/assets/aoe4/hud/team-colors.png",
     defaultIncluded: true,
     valdemarNoteVi:
-      "Phím Page Up chuyển đổi nhanh giữa màu riêng từng người chơi và màu Theo đội (Xanh/Đỏ).",
+      "Chuyển nhanh giữa màu riêng từng người chơi và màu Theo đội (Xanh/Đỏ).",
     zone: "other",
     priority: 2,
     aliases: ["pgup", "page up", "mau doi", "team color"],

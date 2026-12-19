@@ -62,12 +62,7 @@ export const ArenaStage = memo(function ArenaStage({
   const hasIcon = Boolean(iconSrc);
 
   const noteElement = note ? (
-    <span
-      className={cn(
-        "line-clamp-2 text-[11px] leading-snug text-muted/90 sm:text-xs",
-        !hasIcon && "mx-auto max-w-lg"
-      )}
-    >
+    <span className="line-clamp-2 max-w-xl text-center text-[11px] leading-snug text-muted/85 sm:text-xs">
       {note}
     </span>
   ) : null;
@@ -77,7 +72,7 @@ export const ArenaStage = memo(function ArenaStage({
       className={cn(
         "relative flex w-full flex-col items-center justify-center text-center",
         compact
-          ? "gap-1.5 py-1 sm:gap-2 sm:py-2"
+          ? "gap-1.5 py-1 sm:gap-2 sm:py-1.5"
           : "gap-2 py-1.5 sm:gap-2.5 sm:py-2.5",
         className
       )}
@@ -91,18 +86,19 @@ export const ArenaStage = memo(function ArenaStage({
         )}
       />
 
+      {/* Snug centered Icon + Title/Subtitle row — never stretches left due to long notes */}
       <div
         className={cn(
-          "flex w-full max-w-2xl items-center justify-center",
-          hasIcon ? "gap-3 sm:gap-3.5" : "flex-col"
+          "inline-flex max-w-full items-center justify-center",
+          hasIcon ? "gap-3" : "flex-col"
         )}
       >
         {hasIcon && (
           <AoeIcon
             src={iconSrc}
             alt={iconAlt ?? title}
-            size={48}
-            sizeClassName="size-11 sm:size-12"
+            size={44}
+            sizeClassName="size-10 sm:size-11"
             rounded="lg"
             className={cn(
               "shrink-0 shadow-lg ring-2 transition-transform duration-150",
@@ -114,7 +110,7 @@ export const ArenaStage = memo(function ArenaStage({
         <header
           className={cn(
             "min-w-0 space-y-0.5",
-            hasIcon ? "text-left" : "w-full text-center"
+            hasIcon ? "text-left" : "text-center"
           )}
         >
           {eyebrow && (
@@ -149,25 +145,23 @@ export const ArenaStage = memo(function ArenaStage({
               {subtitle}
             </p>
           )}
-
-          {noteElement &&
-            (note && note.length > NOTE_TOOLTIP_MIN_LENGTH ? (
-              <AppTooltip
-                content={note}
-                placement="bottom"
-                triggerClassName={cn(
-                  "block max-w-full min-w-0",
-                  !hasIcon && "mx-auto max-w-lg"
-                )}
-                contentClassName="max-w-xs sm:max-w-sm"
-              >
-                {noteElement}
-              </AppTooltip>
-            ) : (
-              noteElement
-            ))}
         </header>
       </div>
+
+      {/* Centered concise tactical note (kept separate so Icon + Title stay dead-center) */}
+      {noteElement &&
+        (note && note.length > NOTE_TOOLTIP_MIN_LENGTH ? (
+          <AppTooltip
+            content={note}
+            placement="bottom"
+            triggerClassName="inline-flex max-w-xl justify-center"
+            contentClassName="max-w-xs sm:max-w-sm"
+          >
+            {noteElement}
+          </AppTooltip>
+        ) : (
+          noteElement
+        ))}
 
       {children}
 
@@ -175,7 +169,7 @@ export const ArenaStage = memo(function ArenaStage({
         <div
           className={cn(
             "flex flex-col items-center justify-center gap-1 text-center",
-            compact ? "min-h-[26px]" : "min-h-[32px]"
+            compact ? "min-h-[22px]" : "min-h-[28px]"
           )}
         >
           {feedback}

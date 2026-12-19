@@ -1000,9 +1000,6 @@ function ComboPracticeInner() {
                 {unboundComboCount} thiếu phím trong hồ sơ
               </span>
             )}
-            <span className="hidden text-[11px] text-muted/80 sm:inline">
-              · Chọn bài để đẩy lên vùng tập ở trên
-            </span>
           </div>
           <SearchInput
             value={comboSearch}

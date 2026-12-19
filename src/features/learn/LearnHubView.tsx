@@ -185,31 +185,28 @@ const RelatedKeysStrip = memo(function RelatedKeysStrip({
     return (
       <div
         data-testid="related-keys-strip"
-        className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-2.5 py-1.5"
+        className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/[0.07] px-2.5 py-1.5"
       >
         <div className="flex min-w-0 items-center gap-2">
           <kbd className="inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-md border border-emerald-400/60 bg-emerald-500/15 px-1.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
             {report.keyLabel}
           </kbd>
-          <span className="inline-flex shrink-0 items-center rounded-md border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
             Phím trống
-          </span>
-          <span className="truncate text-xs text-muted">
-            Chưa gán phím tắt nào trong hồ sơ hiện tại — có thể gán thêm lệnh.
           </span>
         </div>
         <Link
-          href="/inspect"
+          href="/inspect?mode=free"
           className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-emerald-700 transition-colors hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-emerald-300"
         >
-          Kiểm tra phím →
+          Phím trống →
         </Link>
       </div>
     );
   }
 
-  const canExpand =
-    expanded || visibleBindings.length >= 3 || hasHorizontalOverflow;
+  // Only show Expand when the horizontal row genuinely overflows (or is currently expanded)
+  const canExpand = expanded || hasHorizontalOverflow;
 
   const isBindingActive = (binding: RelatedKeyBinding) => {
     const key = getBindingKey(binding);
@@ -241,59 +238,48 @@ const RelatedKeysStrip = memo(function RelatedKeysStrip({
     </div>
   );
 
-  const headerCluster = (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <kbd className="inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-md border border-amber-400/60 bg-amber-500/15 px-1.5 font-mono text-[11px] font-bold text-amber-700 dark:text-amber-300">
-        {report.keyLabel}
-      </kbd>
-      <span className="whitespace-nowrap text-[11px] font-semibold text-muted">
-        {hasPrimary
-          ? `${report.primaryBindings.length} lệnh`
-          : `${report.systemBindings.length} hệ thống`}
-      </span>
-      {hasPrimary && hasSystem && (
-        <AppTooltip
-          placement="top"
-          content={
+  const systemToggleButton =
+    hasPrimary && hasSystem ? (
+      <AppTooltip
+        placement="top"
+        content={
+          showSystem
+            ? "Ẩn lệnh hệ thống / nhóm phụ"
+            : `Hiện thêm ${report.systemBindings.length} lệnh hệ thống / camera`
+        }
+      >
+        <button
+          type="button"
+          aria-pressed={showSystem}
+          onClick={onToggleSystem}
+          className={cn(
+            "touch-key inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-lg border px-2 font-mono text-[11px] font-bold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
             showSystem
-              ? "Ẩn các phím hệ thống / nhóm điều khiển phụ"
-              : `Hiện thêm ${report.systemBindings.length} phím hệ thống / nhóm phụ (camera, nhóm điều khiển...)`
-          }
+              ? "border-sky-400/60 bg-sky-500/15 text-sky-700 dark:text-sky-300"
+              : "border-border bg-background/70 text-muted hover:border-amber-400/50 hover:text-foreground"
+          )}
         >
-          <button
-            type="button"
-            aria-pressed={showSystem}
-            onClick={onToggleSystem}
-            className={cn(
-              "touch-key inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 text-[10px] font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-              showSystem
-                ? "border-sky-400/60 bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                : "border-border bg-background/70 text-muted hover:border-amber-400/50 hover:text-foreground"
-            )}
-          >
-            {showSystem
-              ? `Ẩn ${report.systemBindings.length} khác`
-              : `+${report.systemBindings.length} khác`}
-          </button>
-        </AppTooltip>
-      )}
-    </div>
-  );
+          {showSystem ? `−${report.systemBindings.length}` : `+${report.systemBindings.length}`}
+        </button>
+      </AppTooltip>
+    ) : null;
 
   const expandButton = canExpand ? (
-    <button
-      type="button"
-      aria-expanded={expanded}
-      onClick={onToggleExpanded}
-      className="touch-key inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-background/70 px-2 text-[11px] font-semibold text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-    >
-      <HugeiconsIcon
-        icon={expanded ? ArrowUp01Icon : ArrowDown01Icon}
-        size={13}
-        strokeWidth={2.2}
-      />
-      <span>{expanded ? "Thu gọn" : "Mở rộng"}</span>
-    </button>
+    <AppTooltip content={expanded ? "Thu gọn về 1 hàng" : "Mở rộng xem tất cả"}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggleExpanded}
+        className="touch-key inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-background/70 px-2 text-[11px] font-semibold text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <HugeiconsIcon
+          icon={expanded ? ArrowUp01Icon : ArrowDown01Icon}
+          size={13}
+          strokeWidth={2.2}
+        />
+        <span>{expanded ? "Thu gọn" : "Mở rộng"}</span>
+      </button>
+    </AppTooltip>
   ) : null;
 
   return (
@@ -303,10 +289,6 @@ const RelatedKeysStrip = memo(function RelatedKeysStrip({
     >
       {expanded ? (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            {headerCluster}
-            {expandButton}
-          </div>
           <div className="grid max-h-[180px] grid-cols-1 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:grid-cols-3">
             {visibleBindings.map((binding) => {
               const key = getBindingKey(binding);
@@ -363,20 +345,18 @@ const RelatedKeysStrip = memo(function RelatedKeysStrip({
               );
             })}
           </div>
-        </div>
-      ) : (
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 sm:flex-nowrap">
-          <div className="order-1 shrink-0">{headerCluster}</div>
-
-          {expandButton && (
-            <div className="order-2 ml-auto shrink-0 sm:order-3 sm:ml-0">
+          {(systemToggleButton || expandButton) && (
+            <div className="flex items-center justify-end gap-1.5">
+              {systemToggleButton}
               {expandButton}
             </div>
           )}
-
+        </div>
+      ) : (
+        <div className="flex w-full min-w-0 items-center gap-1.5">
           <div
             ref={scrollRowRef}
-            className="order-3 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:thin] sm:order-2 sm:w-auto sm:flex-1"
+            className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:thin]"
           >
             {visibleBindings.map((binding) => {
               const key = getBindingKey(binding);
@@ -414,7 +394,7 @@ const RelatedKeysStrip = memo(function RelatedKeysStrip({
                       }
                       className="shrink-0"
                     />
-                    <span className="max-w-[175px] truncate font-medium sm:max-w-[210px]">
+                    <span className="max-w-[180px] truncate font-medium sm:max-w-[220px]">
                       {binding.shortVi}
                     </span>
                     {!binding.inLearnPool && !binding.isGrid && (
@@ -427,6 +407,12 @@ const RelatedKeysStrip = memo(function RelatedKeysStrip({
               );
             })}
           </div>
+          {(systemToggleButton || expandButton) && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {systemToggleButton}
+              {expandButton}
+            </div>
+          )}
         </div>
       )}
 
@@ -766,7 +752,7 @@ function LearnHubInner({
 
   const activePhysicalCode =
     atlasMode === "inspect"
-      ? (inspectedKeyCode ?? inspectedItem.primary?.code ?? "Digit5")
+      ? (inspectedKeyCode ?? "")
       : (inspectedItem.primary?.code ?? "");
 
   const relatedKeyReport = useMemo<RelatedKeyReport>(
@@ -788,7 +774,7 @@ function LearnHubInner({
     stripState.scopeKey === relatedScopeKey ? stripState.previewKey : null;
 
   const inspectStageBinding = useMemo<RelatedKeyBinding | null>(() => {
-    if (atlasMode !== "inspect") return null;
+    if (atlasMode !== "inspect" || !inspectedKeyCode) return null;
     const all = [
       ...relatedKeyReport.primaryBindings,
       ...relatedKeyReport.systemBindings,
@@ -804,15 +790,16 @@ function LearnHubInner({
       relatedKeyReport.systemBindings[0] ??
       null
     );
-  }, [atlasMode, effectivePreviewKey, relatedKeyReport]);
+  }, [atlasMode, effectivePreviewKey, inspectedKeyCode, relatedKeyReport]);
 
   const isInspectEmptyKey =
     atlasMode === "inspect" &&
+    inspectedKeyCode !== null &&
     relatedKeyReport.primaryBindings.length === 0 &&
     relatedKeyReport.systemBindings.length === 0;
 
-  const showRelatedStrip =
-    atlasMode === "inspect" || relatedKeyReport.primaryBindings.length >= 2;
+  // Never show RelatedKeysStrip unprompted on initial load; show ONLY in Tra phím after selecting a key
+  const showRelatedStrip = atlasMode === "inspect" && inspectedKeyCode !== null;
 
   const activeAtlasFeedback = useMemo<AtlasFeedback>(() => {
     if (atlasRun.profileKey !== profileKey) return IDLE_ATLAS_FEEDBACK;
@@ -926,13 +913,9 @@ function LearnHubInner({
       cancelTransitions();
       setAtlasMode(nextMode);
       setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
-      if (nextMode === "inspect") {
-        setInspectedKeyCode(inspectedItem.primary?.code ?? "Digit5");
-      } else {
-        setInspectedKeyCode(null);
-      }
+      setInspectedKeyCode(null);
     },
-    [atlasMode, cancelTransitions, inspectedItem.primary?.code, profileKey]
+    [atlasMode, cancelTransitions, profileKey]
   );
 
   const toggleStripExpanded = useCallback(() => {
@@ -1893,21 +1876,8 @@ function LearnHubInner({
             <ArenaStage
               compact
               tone="idle"
-              eyebrow={
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  Tra phím · Phím trống
-                </span>
-              }
-              title={`Phím ${relatedKeyReport.keyLabel} — Phím trống`}
-              subtitle={`Chưa được gán lệnh nào trong hồ sơ ${activeProfile.name}`}
-              note="Bạn có thể tận dụng phím này để gán thêm phím tắt tùy chỉnh trong AOE4 hoặc mở mục Kiểm tra để lọc toàn bộ phím trống."
-              feedback={
-                <span className="text-xs text-muted">
-                  {isTouch
-                    ? "Chạm phím khác trên bàn phím ảo bên dưới để tiếp tục tra cứu."
-                    : "Bấm hoặc click phím bất kỳ bên dưới để xem tất cả phím tắt gắn trên phím đó."}
-                </span>
-              }
+              title={`${relatedKeyReport.keyLabel} — Phím trống`}
+              subtitle={activeProfile.name}
             >
               <KeycapBadge
                 tokens={[relatedKeyReport.keyLabel]}
@@ -1929,9 +1899,7 @@ function LearnHubInner({
                         : "border-border bg-surface-secondary text-muted"
                     )}
                   >
-                    {inspectStageBinding.isGrid
-                      ? "Lưới 3×5"
-                      : "Phím hệ thống / Đang ẩn"}
+                    {inspectStageBinding.isGrid ? "Lưới 3×5" : "Hệ thống"}
                   </span>
                   {inspectStageBinding.isGrid && (
                     <Link
@@ -1948,13 +1916,6 @@ function LearnHubInner({
               title={inspectStageBinding.nameVi}
               subtitle={inspectStageBinding.nameEn}
               note={inspectStageBinding.valdemarNoteVi}
-              feedback={
-                <span className="text-xs text-muted">
-                  {isTouch
-                    ? "Chạm phím khác bên dưới để tra cứu hoặc chuyển Tập gõ để luyện phản xạ."
-                    : "Bấm phím bất kỳ hoặc chọn lệnh khác trong dải phím bên dưới."}
-                </span>
-              }
             >
               <KeycapBadge
                 combo={inspectStageBinding.combo}
@@ -1982,39 +1943,18 @@ function LearnHubInner({
               subtitle={inspectedItem.meta.nameEn}
               note={inspectedItem.meta.valdemarNoteVi}
               feedback={
-                atlasMode === "inspect" ? (
-                  <span className="text-xs text-muted">
-                    {isTouch
-                      ? "Chế độ Tra phím: chạm phím bất kỳ bên dưới để xem tất cả phím tắt gắn trên phím đó."
-                      : "Chế độ Tra phím: bấm hoặc click phím bất kỳ bên dưới để xem tất cả phím tắt gắn trên phím đó."}
-                  </span>
-                ) : (
+                atlasMode === "inspect" ? undefined : (
                   <div className="flex flex-col items-center justify-center gap-1 text-xs">
                     {inspectedItem.combos.length === 0 ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/12 px-3 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
                         <HugeiconsIcon icon={Alert02Icon} size={13} />
-                        Phím này chưa được gán trong hồ sơ .rkp hiện tại — bấm → để chuyển phím khác.
+                        Chưa gán trong hồ sơ này
                       </span>
                     ) : (
                       <>
-                        {activeAtlasFeedback.kind === "idle" && (
-                          <span className="text-muted">
-                            {inspectedItem.primary?.doubleTap
-                              ? isTouch
-                                ? "Chạm đúp 2 lần phím sáng vàng bên dưới..."
-                                : "Bấm đúp 2 lần phím sáng vàng trên bàn phím..."
-                              : inspectedItem.primary?.isMouse
-                                ? isTouch
-                                  ? "Chạm M4 / M5 sáng vàng bên dưới..."
-                                  : "Bấm nút hông chuột hoặc click M4 / M5 bên dưới..."
-                                : isTouch
-                                  ? "Chạm phím sáng vàng bên dưới để ghi nhớ cơ bắp..."
-                                  : "Bấm phím sáng vàng trên bàn phím để ghi nhớ cơ bắp..."}
-                          </span>
-                        )}
                         {activeAtlasFeedback.kind === "awaiting-double-tap" && (
                           <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-0.5 font-bold text-sky-400">
-                            Bấm đúp (1/2) — thêm 1 lần nữa!
+                            ×2 (1/2)
                           </span>
                         )}
                         {activeAtlasFeedback.kind === "correct" && (
@@ -2024,7 +1964,7 @@ function LearnHubInner({
                               size={16}
                               strokeWidth={2.2}
                             />
-                            Chính xác! Chuyển sang phím tiếp theo...
+                            Chính xác!
                           </span>
                         )}
                         {activeAtlasFeedback.kind === "wrong" && (
@@ -2038,11 +1978,7 @@ function LearnHubInner({
                               Nhầm{" "}
                               <code className="rounded bg-rose-500/15 px-1 font-mono">
                                 {activeAtlasFeedback.pressedLabel}
-                              </code>{" "}
-                              —{" "}
-                              {isTouch
-                                ? "chạm lại đúng phím sáng vàng!"
-                                : "bấm lại đúng phím sáng vàng!"}
+                              </code>
                             </span>
                             <MissingModifierHint
                               missingModifiers={activeAtlasFeedback.missingModifiers}
@@ -2052,14 +1988,13 @@ function LearnHubInner({
                             {atlasMissCount >= 2 && (
                               <span className="text-[11px] font-medium text-amber-500">
                                 {isTouch ? (
-                                  "Chạm trực tiếp phím sáng vàng bên dưới hoặc bấm → để bỏ qua."
+                                  "Chạm phím sáng vàng hoặc → để bỏ qua"
                                 ) : (
                                   <>
-                                    Click trực tiếp phím sáng vàng bên dưới hoặc nhấn{" "}
+                                    Click phím sáng vàng hoặc{" "}
                                     <kbd className="rounded border border-border bg-surface px-1 font-mono text-[10px]">
                                       →
-                                    </kbd>{" "}
-                                    để bỏ qua.
+                                    </kbd>
                                   </>
                                 )}
                               </span>
@@ -2148,10 +2083,7 @@ function LearnHubInner({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted">
-                  Danh sách tất cả phím tắt ({filteredItems.length})
-                </span>
-                <span className="hidden text-[11px] text-muted/80 sm:inline">
-                  · Chọn phím bất kỳ để đẩy lên vùng tập ở trên
+                  Danh sách phím tắt ({filteredItems.length})
                 </span>
               </div>
               <SearchInput
@@ -2331,9 +2263,7 @@ function LearnHubInner({
                     {comboStatus === "completed" && (
                       <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-500">
                         <HugeiconsIcon icon={CheckmarkCircle02Icon} size={18} />
-                        {isTouch
-                          ? "Chuẩn combo! Chạm lại để đóng đinh cơ bắp hoặc bấm → sang combo kế."
-                          : "Chuẩn combo! Bấm lại để đóng đinh cơ bắp hoặc → sang combo kế."}
+                        Chuẩn combo!
                       </span>
                     )}
                     {comboStatus === "wrong" &&

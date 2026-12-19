@@ -929,11 +929,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                     />
                   )}
                   {preferences.hintLevel === "hide" && (
-                    <span className="rounded-full border border-border bg-surface/80 px-3 py-1 text-xs font-medium text-muted">
-                      {isTouch
-                        ? "Chạm phím bên dưới..."
-                        : "Nhấn phím trên bàn phím..."}
-                    </span>
+                    <KeycapBadge tokens={["?"]} size="lg" tone="muted" />
                   )}
 
                   <AppTooltip content="Bỏ qua phím này (→)">
