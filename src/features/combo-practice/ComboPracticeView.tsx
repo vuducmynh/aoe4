@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Card, Chip, ProgressBar } from "@heroui/react";
+import { Chip, ProgressBar } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
@@ -26,7 +26,9 @@ import { useApp } from "@/features/app-shell/AppProvider";
 import { InteractiveKeyboard } from "@/features/keyboard";
 import { ArenaControlsBar } from "@/features/practice-shared/ArenaControlsBar";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
+import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
+import { PillSelect, type PillSelectOption } from "@/shared/ui/PillSelect";
 import { playPracticeSound } from "@/shared/ui/SoundEngine";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
@@ -86,6 +88,21 @@ function ComboPracticeInner() {
     ? masteryMap[`combo:${activeCombo.id}`]?.bestMs
     : undefined;
 
+  const comboOptions = useMemo<PillSelectOption[]>(
+    () =>
+      playableCombos.map((c) => ({
+        id: c.id,
+        label: c.titleVi,
+        subLabel: c.steps.map((s) => s.primary?.shortLabel ?? "?").join(" → "),
+        icon: c.heroIcon,
+        badge: masteryMap[`combo:${c.id}`]?.bestMs
+          ? `${(masteryMap[`combo:${c.id}`]!.bestMs! / 1000).toFixed(2)}s`
+          : `${c.steps.length}b`,
+        searchTerms: [c.subtitleVi, c.category, ...c.steps.map((s) => s.labelVi)],
+      })),
+    [masteryMap, playableCombos]
+  );
+
   const startCombo = useCallback((comboId: string) => {
     if (nextTimerRef.current) {
       window.clearTimeout(nextTimerRef.current);
@@ -102,7 +119,6 @@ function ComboPracticeInner() {
     comboStartRef.current = Date.now();
   }, []);
 
-  // Sync URL ?id= changes (e.g. from Ctrl+K search)
   useEffect(() => {
     if (initialId && playableCombos.some((c) => c.id === initialId)) {
       startCombo(initialId);
@@ -167,7 +183,7 @@ function ComboPracticeInner() {
           void recordAttempt(`combo:${activeCombo.id}`, clean, totalMs);
           nextTimerRef.current = window.setTimeout(() => {
             advanceNextCombo();
-          }, 1100);
+          }, 1050);
         } else {
           playPracticeSound("step", preferences.soundEnabled);
           setStepIdx((i) => i + 1);
@@ -317,235 +333,246 @@ function ComboPracticeInner() {
   );
 
   return (
-    <div className="space-y-3.5">
-      {/* Unified Compact Toolbar */}
+    <div className="space-y-4">
+      {/* Sleek HUD Toolbar */}
       <ArenaControlsBar
         hintLevel={preferences.hintLevel}
         onHintLevelChange={(lvl) => void setHintLevel(lvl)}
         activeConflict={currentStep?.primary?.browserConflict}
         leftSlot={
           <>
-            <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
-              <button
-                type="button"
-                onClick={() => setMode("single")}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-semibold cursor-pointer",
-                  mode === "single"
-                    ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
-                    : "text-[var(--muted)]"
-                )}
-              >
-                Lặp 1 bài
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("mix-all")}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-xs font-semibold cursor-pointer",
-                  mode === "mix-all"
-                    ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
-                    : "text-[var(--muted)]"
-                )}
-              >
-                Trộn {playableCombos.length} combo
-              </button>
-            </div>
+            {activeCombo && (
+              <PillSelect
+                ariaLabel="Chọn bài Combo"
+                value={activeCombo.id}
+                options={comboOptions}
+                onChange={(id) => {
+                  setMode("single");
+                  startCombo(id);
+                }}
+                searchable
+                searchPlaceholder="Tìm combo (proxy, delhi, 2tc, relic...)"
+                highlight
+                className="max-w-[230px]"
+              />
+            )}
 
-            <div className="flex items-center gap-2.5 px-1 text-xs">
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
-                <HugeiconsIcon icon={FlashIcon} size={14} />
-                {completedCount}
-              </span>
-              <span className="inline-flex items-center gap-1 font-semibold text-amber-500">
-                <HugeiconsIcon icon={FireIcon} size={14} />
-                {cleanStreak}
-              </span>
-              {personalBestMs && (
-                <span className="inline-flex items-center gap-1 font-mono text-sky-400">
+            <AppTooltip content="Lặp liên tục 1 bài để đóng đinh cơ bắp, hoặc trộn ngẫu nhiên 17 combo">
+              <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMode("single")}
+                  className={cn(
+                    "inline-flex h-full items-center rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
+                    mode === "single"
+                      ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
+                      : "text-[var(--muted)]"
+                  )}
+                >
+                  Lặp 1 bài
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("mix-all")}
+                  className={cn(
+                    "inline-flex h-full items-center rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
+                    mode === "mix-all"
+                      ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
+                      : "text-[var(--muted)]"
+                  )}
+                >
+                  Trộn {playableCombos.length}
+                </button>
+              </div>
+            </AppTooltip>
+          </>
+        }
+        rightSlot={
+          <div className="flex items-center gap-2 pr-1 text-xs">
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
+              <HugeiconsIcon icon={FlashIcon} size={14} />
+              {completedCount}
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-amber-500">
+              <HugeiconsIcon icon={FireIcon} size={14} />
+              {cleanStreak}
+            </span>
+            {personalBestMs && (
+              <AppTooltip content="Kỷ lục nhanh nhất của bạn cho combo này">
+                <span className="hidden items-center gap-1 font-mono text-sky-400 sm:inline-flex">
                   <HugeiconsIcon icon={TrophyIcon} size={13} />
                   {(personalBestMs / 1000).toFixed(2)}s
                 </span>
-              )}
-            </div>
-          </>
+              </AppTooltip>
+            )}
+            {activeCombo && (
+              <>
+                <AppTooltip content="Bấm lại combo này từ đầu">
+                  <button
+                    type="button"
+                    onClick={() => startCombo(activeCombo.id)}
+                    aria-label="Làm lại combo"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={RefreshIcon} size={14} />
+                  </button>
+                </AppTooltip>
+                <AppTooltip content="Chuyển sang combo kế tiếp">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const idx = playableCombos.findIndex((c) => c.id === activeCombo.id);
+                      const next = playableCombos[(idx + 1) % playableCombos.length];
+                      if (next) startCombo(next.id);
+                    }}
+                    aria-label="Combo tiếp theo"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
+                  </button>
+                </AppTooltip>
+              </>
+            )}
+          </div>
         }
       />
 
-      {/* Focused Above-the-Fold Combo Card */}
+      {/* Hairline Combo Progress */}
+      <ProgressBar
+        aria-label="Tiến độ chuỗi combo"
+        value={progressPct}
+        color={status === "completed" ? "success" : "accent"}
+        size="sm"
+      >
+        <ProgressBar.Track className="h-1">
+          <ProgressBar.Fill />
+        </ProgressBar.Track>
+      </ProgressBar>
+
+      {/* Open Atmospheric Combo Stage */}
       {activeCombo && (
-        <Card
-          variant="default"
-          className={cn(
-            "border-2 bg-[var(--surface)] shadow-lg transition-colors",
-            status === "completed"
-              ? "border-emerald-400 bg-emerald-500/[0.06]"
-              : status === "wrong"
-                ? "border-rose-400 bg-rose-500/[0.05]"
-                : "border-amber-400/35"
-          )}
-        >
-          <Card.Content className="space-y-3.5 p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <AoeIcon src={activeCombo.heroIcon} alt={activeCombo.titleVi} size={44} />
-                <div>
-                  <h2 className="text-lg font-extrabold tracking-tight sm:text-xl">
-                    {activeCombo.titleVi}
-                  </h2>
-                  <div className="text-xs text-[var(--muted)]">
-                    {activeCombo.subtitleVi}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => startCombo(activeCombo.id)}
-                >
-                  <HugeiconsIcon icon={RefreshIcon} size={14} />
-                  Làm lại
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => {
-                    const idx = playableCombos.findIndex((c) => c.id === activeCombo.id);
-                    const next = playableCombos[(idx + 1) % playableCombos.length];
-                    if (next) startCombo(next.id);
-                  }}
-                >
-                  Tiếp
-                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
-                </Button>
-              </div>
+        <div className="flex flex-col items-center gap-4 py-2 text-center">
+          <div className="flex items-center gap-3">
+            <AoeIcon src={activeCombo.heroIcon} alt={activeCombo.titleVi} size={46} />
+            <div className="text-left">
+              <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+                {activeCombo.titleVi}
+              </h1>
+              <p className="text-xs text-[var(--muted)]">{activeCombo.proTipVi}</p>
             </div>
+          </div>
 
-            <ProgressBar
-              aria-label="Tiến độ combo"
-              value={progressPct}
-              color={status === "completed" ? "success" : "accent"}
-              size="sm"
-            >
-              <ProgressBar.Track>
-                <ProgressBar.Fill />
-              </ProgressBar.Track>
-            </ProgressBar>
+          {/* Step Chain */}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {activeCombo.steps.map((step, idx) => {
+              const isDone = status === "completed" || idx < stepIdx;
+              const isCurrent = status !== "completed" && idx === stepIdx;
+              const showKeycap =
+                isDone || revealAllSteps || preferences.hintLevel !== "hide";
 
-            {/* Step Sequence */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {activeCombo.steps.map((step, idx) => {
-                const isDone = status === "completed" || idx < stepIdx;
-                const isCurrent = status !== "completed" && idx === stepIdx;
-                const showKeycap =
-                  isDone || revealAllSteps || preferences.hintLevel !== "hide";
-
-                return (
-                  <div key={step.id} className="flex items-center gap-1.5">
-                    {idx > 0 && (
-                      <HugeiconsIcon
-                        icon={ArrowRight01Icon}
-                        size={14}
-                        className={isDone ? "text-emerald-500" : "text-[var(--muted)]"}
-                      />
+              return (
+                <div key={step.id} className="flex items-center gap-1.5">
+                  {idx > 0 && (
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      size={14}
+                      className={isDone ? "text-emerald-500" : "text-[var(--muted)]"}
+                    />
+                  )}
+                  <div
+                    className={cn(
+                      "flex items-center gap-2 rounded-xl border px-3 py-2 transition-all",
+                      isDone
+                        ? "border-emerald-400/70 bg-emerald-500/15"
+                        : isCurrent
+                          ? status === "wrong"
+                            ? "border-rose-400 bg-rose-500/15 ring-2 ring-rose-400/45"
+                            : "border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/55 scale-[1.03]"
+                          : "border-[var(--border)] bg-[var(--surface)]/70 opacity-60"
                     )}
-                    <div
+                  >
+                    <span
                       className={cn(
-                        "flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-all",
+                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold",
                         isDone
-                          ? "border-emerald-400/70 bg-emerald-500/15"
+                          ? "bg-emerald-500 text-white"
                           : isCurrent
-                            ? status === "wrong"
-                              ? "border-rose-400 bg-rose-500/15 ring-2 ring-rose-400/45"
-                              : "border-amber-400 bg-amber-500/15 ring-2 ring-amber-400/55 scale-[1.03]"
-                            : "border-[var(--border)] bg-[var(--background)]/55 opacity-60"
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-[var(--surface-tertiary)] text-[var(--muted)]"
                       )}
                     >
-                      <span
-                        className={cn(
-                          "flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold",
-                          isDone
-                            ? "bg-emerald-500 text-white"
-                            : isCurrent
-                              ? "bg-amber-400 text-slate-950"
-                              : "bg-[var(--surface-tertiary)] text-[var(--muted)]"
+                      {isDone ? "✓" : idx + 1}
+                    </span>
+                    <AoeIcon src={step.icon} alt={step.labelVi} size={28} rounded="sm" />
+                    <div className="text-left">
+                      <div className="text-xs font-bold leading-tight">{step.labelVi}</div>
+                      <div className="mt-0.5">
+                        {showKeycap ? (
+                          <KeycapBadge
+                            combo={step.primary}
+                            size="sm"
+                            tone={isDone ? "success" : isCurrent ? "accent" : "muted"}
+                            className={
+                              !isDone &&
+                              !revealAllSteps &&
+                              preferences.hintLevel === "fade"
+                                ? "opacity-35"
+                                : undefined
+                            }
+                          />
+                        ) : (
+                          <span className="font-mono text-[10px] text-[var(--muted)]">?</span>
                         )}
-                      >
-                        {isDone ? "✓" : idx + 1}
-                      </span>
-                      <AoeIcon src={step.icon} alt={step.labelVi} size={28} rounded="sm" />
-                      <div className="text-left">
-                        <div className="text-xs font-bold leading-tight">{step.labelVi}</div>
-                        <div className="mt-0.5">
-                          {showKeycap ? (
-                            <KeycapBadge
-                              combo={step.primary}
-                              size="sm"
-                              tone={isDone ? "success" : isCurrent ? "accent" : "muted"}
-                              className={
-                                !isDone &&
-                                !revealAllSteps &&
-                                preferences.hintLevel === "fade"
-                                  ? "opacity-35"
-                                  : undefined
-                              }
-                            />
-                          ) : (
-                            <span className="font-mono text-[10px] text-[var(--muted)]">?</span>
-                          )}
-                        </div>
                       </div>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
+          </div>
 
-            {/* Compact Status Line */}
-            <div className="flex min-h-[30px] items-center justify-center">
-              {status === "running" && currentStep && (
-                <span className="text-xs text-[var(--muted)]">
-                  Bước <strong className="text-amber-500">{stepIdx + 1}</strong>:{" "}
-                  <strong className="text-[var(--foreground)]">
-                    {currentStep.actionContextVi}
-                  </strong>
+          {/* Crisp Live Feedback Line */}
+          <div className="flex min-h-[30px] items-center justify-center">
+            {status === "running" && currentStep && (
+              <span className="text-xs text-[var(--muted)]">
+                Bước <strong className="text-amber-500">{stepIdx + 1}</strong>:{" "}
+                <strong className="text-[var(--foreground)]">
+                  {currentStep.actionContextVi}
+                </strong>
+              </span>
+            )}
+            {status === "awaiting-double-tap" && (
+              <span className="rounded-full border border-sky-400/60 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-400">
+                Bấm đúp (1/2) — thêm 1 lần nữa!
+              </span>
+            )}
+            {status === "wrong" && wrongInfo && currentStep && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-rose-500">
+                <HugeiconsIcon icon={CancelCircleIcon} size={16} />
+                <span>
+                  Nhầm <code className="rounded bg-rose-500/15 px-1 font-mono">{wrongInfo.label}</code> → Bước {stepIdx + 1}:
                 </span>
-              )}
-              {status === "awaiting-double-tap" && (
-                <span className="rounded-lg border border-sky-400/60 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-400">
-                  Bấm thêm 1 lần nữa (1/2)
+                <KeycapBadge combo={currentStep.primary} size="sm" tone="accent" />
+              </div>
+            )}
+            {status === "completed" && completedMs !== null && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-sm font-bold text-emerald-500">
+                <HugeiconsIcon icon={CheckmarkCircle02Icon} size={19} />
+                <span className="font-mono">
+                  {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
                 </span>
-              )}
-              {status === "wrong" && wrongInfo && currentStep && (
-                <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-rose-500">
-                  <HugeiconsIcon icon={CancelCircleIcon} size={16} />
-                  <span>
-                    Nhầm <code className="rounded bg-rose-500/15 px-1 font-mono">{wrongInfo.label}</code> → Bước {stepIdx + 1}:
-                  </span>
-                  <KeycapBadge combo={currentStep.primary} size="sm" tone="accent" />
-                </div>
-              )}
-              {status === "completed" && completedMs !== null && (
-                <div className="flex flex-wrap items-center justify-center gap-2 text-sm font-bold text-emerald-500">
-                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={19} />
-                  <span className="font-mono">
-                    {(completedMs / 1000).toFixed(2)}s ({completedMs}ms)
-                  </span>
-                  {isNewRecord && (
-                    <Chip size="sm" color="warning" variant="soft">
-                      <Chip.Label className="font-bold">Kỷ lục mới!</Chip.Label>
-                    </Chip>
-                  )}
-                </div>
-              )}
-            </div>
-          </Card.Content>
-        </Card>
+                {isNewRecord && (
+                  <Chip size="sm" color="warning" variant="soft">
+                    <Chip.Label className="font-bold">Kỷ lục mới!</Chip.Label>
+                  </Chip>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
-      {/* Visual Keyboard Above the Fold */}
+      {/* Visual Keyboard */}
       <InteractiveKeyboard
         targetCombos={targetCombos}
         pressedCodes={pressedCodes}
@@ -560,17 +587,17 @@ function ComboPracticeInner() {
         compact
       />
 
-      {/* Quick Combo Picker with Fuzzy Search */}
-      <div className="space-y-2.5 pt-1">
+      {/* Quick Combo Picker Grid below the fold */}
+      <div className="space-y-2.5 pt-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-            Danh sách Combo ({filteredList.length})
+            17 Combo Valdemar ({filteredList.length})
           </span>
           <input
             type="text"
             value={comboSearch}
             onChange={(e) => setComboSearch(e.target.value)}
-            placeholder="Tìm combo (proxy, delhi, 2tc, relic, f1...)"
+            placeholder="Tìm combo (proxy, delhi, 2tc, relic...)"
             className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none sm:w-64"
           />
         </div>
@@ -594,12 +621,12 @@ function ComboPracticeInner() {
                     ? "opacity-45 cursor-not-allowed border-dashed border-[var(--border)]"
                     : active
                       ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
-                      : "border-[var(--border)] bg-[var(--surface)] hover:border-amber-400/40"
+                      : "border-[var(--border)] bg-[var(--surface)]/80 hover:border-amber-400/40"
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <AoeIcon src={combo.heroIcon} alt={combo.titleVi} size={28} rounded="sm" />
+                    <AoeIcon src={combo.heroIcon} alt={combo.titleVi} size={26} rounded="sm" />
                     <span className="truncate text-xs font-bold">{combo.titleVi}</span>
                   </div>
                   {best && (

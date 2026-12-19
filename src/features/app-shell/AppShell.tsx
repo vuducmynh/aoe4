@@ -9,7 +9,6 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   BookOpen01Icon,
   Crown02Icon,
-  DashboardSquare01Icon,
   Download01Icon,
   FlashIcon,
   Grid02Icon,
@@ -23,15 +22,47 @@ import {
 } from "@hugeicons/core-free-icons";
 import { useApp } from "./AppProvider";
 import { QuickSearchModal } from "./QuickSearchModal";
-import { PwaUpdateBanner } from "@/features/pwa-updater/PwaUpdateBanner";
+import { ProfileDrawer } from "@/features/profile-manager/ProfileDrawer";
+import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { cn } from "@/shared/utils/cn";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Tổng quan", icon: DashboardSquare01Icon },
-  { href: "/learn", label: "Học", icon: BookOpen01Icon },
-  { href: "/solo", label: "Phím đơn", icon: Target01Icon },
-  { href: "/combo", label: "Combo", icon: FlashIcon },
-  { href: "/grid", label: "Lưới Grid", icon: Grid02Icon },
+const GAME_MODES = [
+  {
+    id: "learn",
+    href: "/learn",
+    label: "Học phím",
+    shortLabel: "Học",
+    tip: "Xem bản đồ phím, minh họa 17 Combo & cài đặt game Valdemar",
+    icon: BookOpen01Icon,
+    match: (p: string) => p.startsWith("/learn"),
+  },
+  {
+    id: "solo",
+    href: "/",
+    label: "Luyện phím đơn",
+    shortLabel: "Phím đơn",
+    tip: "Cấp 1 · Luyện phản xạ từng phím tắt đơn lẻ",
+    icon: Target01Icon,
+    match: (p: string) => p === "/" || p.startsWith("/solo"),
+  },
+  {
+    id: "combo",
+    href: "/combo",
+    label: "Luyện Combo",
+    shortLabel: "Combo",
+    tip: "Cấp 2 · Luyện 17 chuỗi combo thực chiến từ video Valdemar",
+    icon: FlashIcon,
+    match: (p: string) => p.startsWith("/combo"),
+  },
+  {
+    id: "grid",
+    href: "/grid",
+    label: "Lưới 3×5",
+    shortLabel: "Lưới 3×5",
+    tip: "Luyện xây nhà & xin quân theo Đời I–IV của 17 nền văn minh",
+    icon: Grid02Icon,
+    match: (p: string) => p.startsWith("/grid"),
+  },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -39,195 +70,215 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const { activeProfile, preferences, updatePreferences, pwa } = useApp();
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("drawer") === "profile" || pathname.startsWith("/profiles")) {
+        setDrawerOpen(true);
+      }
+    }
+  }, [pathname]);
 
-  // Global Ctrl+K shortcut for instant fuzzy search (when not inside a practice drill capturing keys)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
+      } else if (e.key === "Escape" && drawerOpen) {
+        setDrawerOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [drawerOpen]);
 
   const isDark = !mounted || resolvedTheme === "dark";
-  const isProfilesActive = pathname.startsWith("/profiles");
 
   return (
     <div className="relative flex min-h-dvh flex-col bg-[var(--background)] text-[var(--foreground)]">
-      {/* Subtle Ambient Top Glow */}
+      {/* Atmospheric subtle gold ambient glow */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-60 bg-[radial-gradient(ellipse_at_top,oklch(0.77_0.14_80/0.11),transparent_70%)]"
+        className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-64 bg-[radial-gradient(ellipse_at_top,oklch(0.77_0.14_80/0.12),transparent_70%)]"
       />
 
-      {/* Razor-Clean Single-Line Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border)]/75 bg-[var(--surface)]/88 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-[1320px] items-center justify-between gap-3 px-4 sm:px-6">
-          {/* Compact Brand */}
-          <Link href="/" className="group flex shrink-0 items-center gap-2 whitespace-nowrap">
+      {/* Top Game HUD Bar */}
+      <header className="sticky top-0 z-40 border-b border-[var(--border)]/65 bg-[var(--surface)]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-3 px-3 sm:px-6">
+          {/* Left: Compact Game Emblem */}
+          <Link href="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/50 bg-gradient-to-br from-amber-500/25 to-slate-900">
               <HugeiconsIcon
                 icon={Crown02Icon}
-                size={18}
+                size={17}
                 strokeWidth={2}
                 className="text-amber-400"
               />
             </div>
-            <span className="text-sm font-extrabold tracking-tight sm:text-base">
-              AOE IV <span className="text-amber-500">Hotkeys</span>
+            <span className="text-sm font-extrabold tracking-tight">
+              AOE IV <span className="text-amber-500">Dojo</span>
             </span>
           </Link>
 
-          {/* Desktop Primary Navigation (5 items — always 1 clean line) */}
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Điều hướng chính">
-            {NAV_ITEMS.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
+          {/* Center: Bold 4-Mode Segmented Switcher (Desktop >= lg) */}
+          <nav
+            aria-label="Chế độ luyện tập"
+            className="hidden items-center gap-1 rounded-xl border border-[var(--border)]/90 bg-[var(--background)]/80 p-1 lg:flex"
+          >
+            {GAME_MODES.map((mode) => {
+              const active = mode.match(pathname);
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all",
-                    active
-                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-300 ring-1 ring-amber-400/45"
-                      : "text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
-                  )}
-                >
-                  <HugeiconsIcon icon={item.icon} size={15} strokeWidth={2} />
-                  <span>{item.label}</span>
-                </Link>
+                <AppTooltip key={mode.id} content={mode.tip}>
+                  <Link
+                    href={mode.href}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-bold transition-all",
+                      active
+                        ? "bg-amber-500 text-slate-950 shadow-sm"
+                        : "text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
+                    )}
+                  >
+                    <HugeiconsIcon icon={mode.icon} size={15} strokeWidth={2.1} />
+                    <span>{mode.label}</span>
+                  </Link>
+                </AppTooltip>
               );
             })}
           </nav>
 
-          {/* Right Utility Actions */}
+          {/* Right: Compact Utility Icons with Tooltips */}
           <div className="flex shrink-0 items-center gap-1.5">
-            {/* Instant Fuzzy Search Trigger (Ctrl+K) */}
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)]/75 px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
-              title="Tìm nhanh phím, combo, nền văn minh (Ctrl+K)"
-            >
-              <span className="hidden sm:inline">Tìm nhanh...</span>
-              <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px]">
-                Ctrl K
-              </kbd>
-            </button>
-
-            {/* Offline badge ONLY when genuinely offline */}
             {!pwa.isOnline && (
-              <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-semibold text-amber-500">
-                <HugeiconsIcon icon={WifiOff01Icon} size={13} />
-                Offline
-              </span>
+              <AppTooltip content="Đang hoạt động ngoại tuyến (Offline)">
+                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-500">
+                  <HugeiconsIcon icon={WifiOff01Icon} size={13} />
+                  <span className="hidden sm:inline">Offline</span>
+                </span>
+              </AppTooltip>
             )}
 
-            {/* Install PWA button ONLY when installable */}
+            <AppTooltip content="Tìm nhanh phím, combo, nền văn minh (Ctrl+K)">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)]/75 px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
+              >
+                <span className="hidden sm:inline">Tìm...</span>
+                <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px] leading-none">
+                  Ctrl K
+                </kbd>
+              </button>
+            </AppTooltip>
+
+            <AppTooltip content="Hồ sơ .rkp & bật/tắt phím luyện tập">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-colors cursor-pointer",
+                  drawerOpen
+                    ? "border-amber-400 bg-amber-500/15 text-amber-500"
+                    : "border-[var(--border)] bg-[var(--surface-secondary)]/80 text-[var(--foreground)] hover:border-amber-400/50"
+                )}
+              >
+                <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
+                <span className="hidden font-mono text-[11px] sm:inline">
+                  {activeProfile.name}
+                </span>
+              </button>
+            </AppTooltip>
+
             {pwa.canInstall && (
+              <AppTooltip content="Cài ứng dụng lên máy để luyện tập Offline">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  isIconOnly
+                  aria-label="Cài ứng dụng Offline"
+                  onPress={() => void pwa.installPwa()}
+                >
+                  <HugeiconsIcon icon={Download01Icon} size={15} strokeWidth={2.2} />
+                </Button>
+              </AppTooltip>
+            )}
+
+            <AppTooltip content={preferences.soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}>
               <Button
                 size="sm"
-                variant="primary"
-                onPress={() => void pwa.installPwa()}
-                className="hidden sm:inline-flex font-semibold"
+                variant="ghost"
+                isIconOnly
+                aria-label={preferences.soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}
+                onPress={() =>
+                  void updatePreferences({ soundEnabled: !preferences.soundEnabled })
+                }
               >
-                <HugeiconsIcon icon={Download01Icon} size={14} strokeWidth={2} />
-                Cài App
+                <HugeiconsIcon
+                  icon={preferences.soundEnabled ? VolumeHighIcon : VolumeMute01Icon}
+                  size={17}
+                  strokeWidth={1.8}
+                />
               </Button>
-            )}
+            </AppTooltip>
 
-            {/* Active .rkp Profile & Settings Link */}
-            <Link
-              href="/profiles"
-              title="Đổi file .rkp & cài đặt bộ lọc"
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold transition-all",
-                isProfilesActive
-                  ? "border-amber-400/60 bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                  : "border-[var(--border)] bg-[var(--surface-secondary)]/70 text-[var(--foreground)] hover:border-amber-400/45"
-              )}
-            >
-              <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
-              <span className="hidden font-mono text-[11px] sm:inline">
-                {activeProfile.name}
-              </span>
-            </Link>
-
-            <Button
-              size="sm"
-              variant="ghost"
-              isIconOnly
-              aria-label={preferences.soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}
-              onPress={() =>
-                void updatePreferences({ soundEnabled: !preferences.soundEnabled })
-              }
-            >
-              <HugeiconsIcon
-                icon={preferences.soundEnabled ? VolumeHighIcon : VolumeMute01Icon}
-                size={17}
-                strokeWidth={1.8}
-              />
-            </Button>
-
-            <Button
-              size="sm"
-              variant="ghost"
-              isIconOnly
-              aria-label="Đổi Sáng / Tối"
-              onPress={() => setTheme(isDark ? "light" : "dark")}
-            >
-              <HugeiconsIcon
-                icon={isDark ? Sun03Icon : Moon02Icon}
-                size={17}
-                strokeWidth={1.8}
-              />
-            </Button>
+            <AppTooltip content={isDark ? "Chuyển sang nền Sáng" : "Chuyển sang nền Tối"}>
+              <Button
+                size="sm"
+                variant="ghost"
+                isIconOnly
+                aria-label="Đổi Sáng / Tối"
+                onPress={() => setTheme(isDark ? "light" : "dark")}
+              >
+                <HugeiconsIcon
+                  icon={isDark ? Sun03Icon : Moon02Icon}
+                  size={17}
+                  strokeWidth={1.8}
+                />
+              </Button>
+            </AppTooltip>
           </div>
         </div>
 
-        {/* Mobile Bottom-Strip Navigation */}
-        <div className="flex items-center gap-1 overflow-x-auto border-t border-[var(--border)]/60 px-3 py-1.5 md:hidden">
-          {NAV_ITEMS.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold",
-                  active
-                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-300"
-                    : "text-[var(--muted)]"
-                )}
-              >
-                <HugeiconsIcon icon={item.icon} size={14} strokeWidth={2} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        {/* Mobile / Tablet Full-Width 4-Mode Segmented Bar (< lg) */}
+        <div className="border-t border-[var(--border)]/60 px-3 py-1.5 lg:hidden">
+          <nav
+            aria-label="Chế độ luyện tập di động"
+            className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border)]/80 bg-[var(--background)]/80 p-1"
+          >
+            {GAME_MODES.map((mode) => {
+              const active = mode.match(pathname);
+              return (
+                <Link
+                  key={mode.id}
+                  href={mode.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "inline-flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 text-[11px] font-bold transition-all",
+                    active
+                      ? "bg-amber-500 text-slate-950 shadow-sm"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  <HugeiconsIcon icon={mode.icon} size={13} strokeWidth={2.1} />
+                  <span className="truncate">{mode.shortLabel}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-5 sm:px-6">
-        <PwaUpdateBanner pwa={pwa} />
+      {/* Main Open Game Canvas */}
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-3 py-4 sm:px-6 sm:py-5">
         {children}
       </main>
 
       <QuickSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <ProfileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
     </div>
   );
 }

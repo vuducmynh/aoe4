@@ -8,15 +8,8 @@ export interface RemoteVersionPayload {
   builtAt: string;
 }
 
-export interface PwaUpdateStatus {
-  currentBuildId: string;
-  remoteBuildId: string | null;
-  updateAvailable: boolean;
-  waitingWorkerReady: boolean;
-  offlineReady: boolean;
-  isStandalone: boolean;
-  lastCheckedAt: string | null;
-}
+const STORED_BUILD_KEY = "aoe4_active_build_id";
+const RELOAD_GUARD_KEY = "aoe4_auto_upgraded_to";
 
 export function isRunningStandalonePwa(): boolean {
   if (typeof window === "undefined") return false;
@@ -25,10 +18,6 @@ export function isRunningStandalonePwa(): boolean {
   return Boolean(mq || navStandalone);
 }
 
-/**
- * Fetches `/version.json?t=...` bypassing ALL HTTP & SW caches to guarantee
- * we immediately detect any newly deployed build and never stay stuck on stale assets.
- */
 export async function fetchLatestBuildVersion(): Promise<RemoteVersionPayload | null> {
   if (typeof window === "undefined" || !navigator.onLine) return null;
   try {
@@ -38,47 +27,60 @@ export async function fetchLatestBuildVersion(): Promise<RemoteVersionPayload | 
     });
     if (!res.ok) return null;
     const data = (await res.json()) as RemoteVersionPayload;
-    if (!data?.buildId) return null;
-    return data;
+    return data?.buildId ? data : null;
   } catch {
     return null;
   }
 }
 
-export function isRemoteNewer(remote: RemoteVersionPayload | null): boolean {
-  if (!remote) return false;
-  return remote.buildId !== BUILD_INFO.buildId;
-}
-
 /**
- * Forces the waiting Service Worker to take over immediately, clears stale caches
- * if needed, and reloads the page cleanly onto the fresh build.
+ * Silent self-healing version reconciliation:
+ * Compares local bundle buildId against live `/version.json`.
+ * If mismatched (new deployment pushed), automatically purges stale caches,
+ * updates the Service Worker, and refreshes seamlessly without user friction.
  */
-export async function applyPendingUpdate(
+export async function reconcileVersionSilently(
   registration: ServiceWorkerRegistration | null
-): Promise<void> {
-  if (typeof window === "undefined") return;
+): Promise<boolean> {
+  if (typeof window === "undefined" || !navigator.onLine) return false;
 
-  if (registration?.waiting) {
-    registration.waiting.postMessage({ type: "SKIP_WAITING" });
-    return;
+  try {
+    localStorage.setItem(STORED_BUILD_KEY, BUILD_INFO.buildId);
+  } catch {
+    // ignore storage quota errors
   }
 
-  // Fallback: force SW update check + wipe outdated cache buckets + hard reload
+  const remote = await fetchLatestBuildVersion();
+  if (!remote || remote.buildId === BUILD_INFO.buildId) {
+    return false;
+  }
+
+  // Guard against infinite reload loops if server CDN serves mismatched HTML temporarily
   try {
-    if (registration) {
-      await registration.update();
-      if (registration.waiting) {
-        registration.waiting.postMessage({ type: "SKIP_WAITING" });
-        return;
-      }
+    if (sessionStorage.getItem(RELOAD_GUARD_KEY) === remote.buildId) {
+      return false;
     }
+    sessionStorage.setItem(RELOAD_GUARD_KEY, remote.buildId);
+  } catch {
+    // proceed
+  }
+
+  try {
     if ("caches" in window) {
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
+    if (registration) {
+      await registration.update().catch(() => {});
+      if (registration.waiting) {
+        registration.waiting.postMessage({ type: "SKIP_WAITING" });
+      }
+    }
+    localStorage.setItem(STORED_BUILD_KEY, remote.buildId);
   } catch {
-    // ignore and reload anyway
+    // ignore cleanup errors before reload
   }
+
   window.location.reload();
+  return true;
 }

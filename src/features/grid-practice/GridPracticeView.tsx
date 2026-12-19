@@ -2,7 +2,6 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Card, Switch } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
@@ -32,9 +31,10 @@ import { useApp } from "@/features/app-shell/AppProvider";
 import { CommandCardGrid, InteractiveKeyboard } from "@/features/keyboard";
 import { ArenaControlsBar } from "@/features/practice-shared/ArenaControlsBar";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
+import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
+import { PillSelect, type PillSelectOption } from "@/shared/ui/PillSelect";
 import { playPracticeSound } from "@/shared/ui/SoundEngine";
-import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
 
 interface GridDrillTarget {
@@ -63,8 +63,6 @@ function GridPracticeInner() {
       ? civParam
       : preferences.selectedCiv || "standard"
   );
-  const [civPickerOpen, setCivPickerOpen] = useState(false);
-  const [civSearch, setCivSearch] = useState("");
   const [selectedContext, setSelectedContext] = useState<
     GridContextType | "all-build"
   >("all-build");
@@ -88,19 +86,34 @@ function GridPracticeInner() {
     }
   }, [civParam]);
 
-  const selectedCiv = useMemo(
-    () => CIVILIZATIONS.find((c) => c.code === selectedCivCode) ?? CIVILIZATIONS[0],
-    [selectedCivCode]
+  const civOptions = useMemo<PillSelectOption[]>(
+    () =>
+      CIVILIZATIONS.map((c) => ({
+        id: c.code,
+        label: c.nameVi,
+        subLabel: c.nameEn,
+        icon: c.flag,
+        searchTerms: [c.code, c.nameEn],
+      })),
+    []
   );
 
-  const filteredCivs = useMemo(
-    () =>
-      filterAndSortFuzzy(CIVILIZATIONS, civSearch, (c) => [
-        c.nameVi,
-        c.nameEn,
-        c.code,
-      ]),
-    [civSearch]
+  const contextOptions = useMemo<PillSelectOption[]>(
+    () => [
+      {
+        id: "all-build",
+        label: "Xây dựng Đời I–IV",
+        icon: "/assets/aoe4/buildings/house.png",
+        searchTerms: ["build", "age", "xay nha"],
+      },
+      ...GRID_CONTEXTS.map((ctx) => ({
+        id: ctx.id,
+        label: ctx.nameVi,
+        subLabel: ctx.nameEn,
+        icon: ctx.icon,
+      })),
+    ],
+    []
   );
 
   const pool = useMemo<GridDrillTarget[]>(() => {
@@ -195,7 +208,7 @@ function GridPracticeInner() {
 
   const handleInput = useCallback(
     (snapshot: InputSnapshot) => {
-      if (!currentTarget || !currentStep || status === "correct" || civPickerOpen) return;
+      if (!currentTarget || !currentStep || status === "correct") return;
 
       const { result } = evaluatePracticeInput({
         input: snapshot,
@@ -220,7 +233,7 @@ function GridPracticeInner() {
           }
           timerRef.current = window.setTimeout(() => {
             loadNext(currentTarget.id);
-          }, 500);
+          }, 480);
         } else {
           playPracticeSound("step", preferences.soundEnabled);
           setStepIdx((i) => i + 1);
@@ -239,7 +252,6 @@ function GridPracticeInner() {
       }
     },
     [
-      civPickerOpen,
       currentStep,
       currentTarget,
       loadNext,
@@ -254,8 +266,7 @@ function GridPracticeInner() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLTextAreaElement
       ) {
         return;
       }
@@ -306,8 +317,8 @@ function GridPracticeInner() {
   }, [currentTarget, preferences.hintLevel, reveal]);
 
   return (
-    <div className="space-y-3.5">
-      {/* Compact 1-Row Civ + Context + Hint Toolbar */}
+    <div className="flex flex-1 flex-col justify-between gap-4">
+      {/* Sleek 1-Row HUD Bar using PillSelect (Zero raw <select>!) */}
       <ArenaControlsBar
         hintLevel={preferences.hintLevel}
         onHintLevelChange={(lvl) => void setHintLevel(lvl)}
@@ -316,212 +327,190 @@ function GridPracticeInner() {
         activeConflict={currentStep?.combo.browserConflict}
         leftSlot={
           <>
-            {/* Searchable Civ Trigger */}
-            <button
-              type="button"
-              onClick={() => setCivPickerOpen((v) => !v)}
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 text-xs font-bold text-[var(--foreground)] cursor-pointer hover:bg-amber-500/15"
-            >
-              <AoeIcon src={selectedCiv.flag} alt={selectedCiv.nameVi} size={18} rounded="sm" />
-              <span>{selectedCiv.nameVi}</span>
-              <span className="text-[10px] text-[var(--muted)]">▾</span>
-            </button>
+            <PillSelect
+              ariaLabel="Chọn nền văn minh"
+              value={selectedCivCode}
+              options={civOptions}
+              onChange={(code) => {
+                setSelectedCivCode(code);
+                void updatePreferences({ selectedCiv: code });
+              }}
+              searchable
+              searchPlaceholder="Tìm civ (dong la ma, byz, mongol, delhi...)"
+              highlight
+            />
 
-            {/* Compact Context Dropdown */}
-            <select
-              aria-label="Chọn bảng lưới Grid"
+            <PillSelect
+              ariaLabel="Chọn bảng lệnh Grid"
               value={selectedContext}
-              onChange={(e) =>
-                setSelectedContext(e.target.value as GridContextType | "all-build")
+              options={contextOptions}
+              onChange={(id) =>
+                setSelectedContext(id as GridContextType | "all-build")
               }
-              className="h-8 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 text-xs font-semibold text-[var(--foreground)] focus:border-amber-400 focus:outline-none"
-            >
-              <option value="all-build">Xây dựng Đời I–IV</option>
-              {GRID_CONTEXTS.map((ctx) => (
-                <option key={ctx.id} value={ctx.id}>
-                  {ctx.nameVi}
-                </option>
-              ))}
-            </select>
+              searchable
+              searchPlaceholder="Tìm bảng (doi 1, nha linh, lo ren...)"
+            />
 
-            <Switch
-              size="sm"
-              isSelected={requirePrefix}
-              onChange={(val) => setRequirePrefix(val)}
+            <AppTooltip
+              content={
+                requirePrefix
+                  ? "Đang bật 2 bước thực chiến: bấm phím mở Đời (Q/W/E/R) hoặc chọn nhà (5–9) trước rồi bấm lệnh"
+                  : "Đang bật 1 bước nhanh: chỉ bấm phím vị trí trong thẻ 3×5"
+              }
             >
-              <Switch.Content className="flex items-center gap-1.5 text-xs font-medium">
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-                <span>Bấm cả phím mở bảng</span>
-              </Switch.Content>
-            </Switch>
+              <button
+                type="button"
+                aria-pressed={requirePrefix}
+                onClick={() => setRequirePrefix((v) => !v)}
+                className={cn(
+                  "inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer",
+                  requirePrefix
+                    ? "border-amber-400/60 bg-amber-500/15 text-amber-500"
+                    : "border-[var(--border)] bg-[var(--background)]/75 text-[var(--muted)]"
+                )}
+              >
+                {requirePrefix ? "2 bước" : "1 bước"}
+              </button>
+            </AppTooltip>
           </>
+        }
+        rightSlot={
+          <div className="flex items-center gap-2.5 pr-1 text-xs">
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
+              <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} />
+              {score.ok}/{score.total}
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-amber-500">
+              <HugeiconsIcon icon={FireIcon} size={14} />
+              {streak}
+            </span>
+            {lastReactionMs && (
+              <span className="hidden font-mono text-sky-400 sm:inline">
+                {lastReactionMs}ms
+              </span>
+            )}
+          </div>
         }
       />
 
-      {/* Collapsible Searchable Civilization Drawer */}
-      {civPickerOpen && (
-        <div className="rounded-xl border border-amber-400/40 bg-[var(--surface)] p-3 shadow-lg space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <input
-              type="text"
-              autoFocus
-              value={civSearch}
-              onChange={(e) => setCivSearch(e.target.value)}
-              placeholder="Tìm nền văn minh (VN không dấu hoặc EN: dong la ma, byz, mongol, delhi, nhat...)"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-xs text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none sm:max-w-md"
-            />
-            <Button size="sm" variant="ghost" onPress={() => setCivPickerOpen(false)}>
-              Đóng
-            </Button>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {filteredCivs.map((civ) => (
-              <button
-                key={civ.code}
-                type="button"
-                onClick={() => {
-                  setSelectedCivCode(civ.code);
-                  setCivPickerOpen(false);
-                  setCivSearch("");
-                  void updatePreferences({ selectedCiv: civ.code });
-                }}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer",
-                  civ.code === selectedCivCode
-                    ? "border-amber-400 bg-amber-500/15 text-amber-500"
-                    : "border-[var(--border)] bg-[var(--background)]/65 hover:border-amber-400/45"
-                )}
-              >
-                <AoeIcon src={civ.flag} alt={civ.nameVi} size={18} rounded="sm" />
-                <span>{civ.nameVi}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Above-the-Fold Split Arena: Prompt + 3x5 Command Card */}
+      {/* Open Split Stage: Target Focus + Authentic 3×5 Command Card */}
       {currentTarget && (
-        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
-          <Card
-            variant="default"
-            className={cn(
-              "border-2 bg-[var(--surface)] shadow-lg lg:col-span-7",
-              status === "correct"
-                ? "border-emerald-400 bg-emerald-500/[0.06]"
-                : status === "wrong"
-                  ? "border-rose-400 bg-rose-500/[0.06]"
-                  : "border-amber-400/35"
-            )}
-          >
-            <Card.Content className="flex h-full flex-col items-center justify-between gap-3 p-5 text-center">
-              <div className="flex w-full items-center justify-between text-xs text-[var(--muted)]">
-                <span>
-                  {currentTarget.contextNameVi} · Đời {currentTarget.slot.age}
-                </span>
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
-                    <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} />
-                    {score.ok}/{score.total}
-                  </span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-amber-500">
-                    <HugeiconsIcon icon={FireIcon} size={14} />
-                    {streak}
-                  </span>
-                  <span className="font-mono text-sky-400">
-                    {lastReactionMs ? `${lastReactionMs}ms` : "—"}
-                  </span>
-                </div>
-              </div>
+        <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
+          <div className="relative flex flex-col items-center justify-center gap-3.5 py-2 text-center lg:col-span-7">
+            <div
+              aria-hidden
+              className={cn(
+                "pointer-events-none absolute top-1/2 left-1/2 -z-10 h-52 w-52 -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl",
+                status === "correct"
+                  ? "bg-emerald-500/25"
+                  : status === "wrong"
+                    ? "bg-rose-500/25"
+                    : "bg-amber-500/12"
+              )}
+            />
 
-              <div className="flex items-center gap-4">
-                <AoeIcon
-                  src={currentTarget.slot.icon}
-                  alt={currentTarget.slot.nameVi}
-                  size={68}
-                  rounded="lg"
-                  className="ring-2 ring-amber-400/45"
-                />
-                <div className="text-left">
-                  <h2 className="text-2xl font-extrabold">{currentTarget.slot.nameVi}</h2>
-                  <p className="text-xs text-[var(--muted)]">
-                    {currentTarget.slot.nameEn}
-                  </p>
-                </div>
-              </div>
+            <span className="text-xs font-semibold text-[var(--muted)]">
+              {currentTarget.contextNameVi} · Đời {currentTarget.slot.age}
+            </span>
 
-              {/* Steps */}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {currentTarget.steps.map((s, idx) => {
-                  const done = status === "correct" || idx < stepIdx;
-                  const active = status !== "correct" && idx === stepIdx;
-                  const showKey = done || reveal || preferences.hintLevel !== "hide";
-                  return (
-                    <div key={idx} className="flex items-center gap-1.5">
-                      {idx > 0 && (
-                        <HugeiconsIcon
-                          icon={ArrowRight01Icon}
-                          size={14}
-                          className="text-[var(--muted)]"
-                        />
+            <div className="flex items-center gap-4">
+              <AoeIcon
+                src={currentTarget.slot.icon}
+                alt={currentTarget.slot.nameVi}
+                size={72}
+                rounded="lg"
+                className={cn(
+                  "shadow-xl ring-2",
+                  status === "correct"
+                    ? "ring-emerald-400"
+                    : status === "wrong"
+                      ? "animate-shake ring-rose-400"
+                      : "ring-amber-400/45"
+                )}
+              />
+              <div className="text-left">
+                <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  {currentTarget.slot.nameVi}
+                </h1>
+                <p className="text-xs text-[var(--muted)]">
+                  {currentTarget.slot.nameEn}
+                </p>
+              </div>
+            </div>
+
+            {/* Steps */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {currentTarget.steps.map((s, idx) => {
+                const done = status === "correct" || idx < stepIdx;
+                const active = status !== "correct" && idx === stepIdx;
+                const showKey = done || reveal || preferences.hintLevel !== "hide";
+                return (
+                  <div key={idx} className="flex items-center gap-1.5">
+                    {idx > 0 && (
+                      <HugeiconsIcon
+                        icon={ArrowRight01Icon}
+                        size={14}
+                        className="text-[var(--muted)]"
+                      />
+                    )}
+                    <div
+                      className={cn(
+                        "flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold",
+                        done
+                          ? "border-emerald-400 bg-emerald-500/15 text-emerald-500"
+                          : active
+                            ? "border-amber-400 bg-amber-500/15 text-amber-500"
+                            : "border-[var(--border)] bg-[var(--surface)]/70 text-[var(--muted)]"
                       )}
-                      <div
-                        className={cn(
-                          "flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold",
-                          done
-                            ? "border-emerald-400 bg-emerald-500/15 text-emerald-500"
-                            : active
-                              ? "border-amber-400 bg-amber-500/15 text-amber-500"
-                              : "border-[var(--border)] bg-[var(--background)]/60 text-[var(--muted)]"
-                        )}
-                      >
-                        <span>{s.labelVi}</span>
-                        {showKey ? (
-                          <KeycapBadge
-                            combo={s.combo}
-                            size="sm"
-                            tone={done ? "success" : active ? "accent" : "muted"}
-                            className={
-                              !done && !reveal && preferences.hintLevel === "fade"
-                                ? "opacity-35"
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <code className="font-mono text-[10px]">?</code>
-                        )}
-                      </div>
+                    >
+                      <span>{s.labelVi}</span>
+                      {showKey ? (
+                        <KeycapBadge
+                          combo={s.combo}
+                          size="sm"
+                          tone={done ? "success" : active ? "accent" : "muted"}
+                          className={
+                            !done && !reveal && preferences.hintLevel === "fade"
+                              ? "opacity-35"
+                              : undefined
+                          }
+                        />
+                      ) : (
+                        <code className="font-mono text-[10px]">?</code>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })}
 
-              <div className="flex min-h-[26px] w-full items-center justify-between">
-                <span />
-                <div>
-                  {status === "correct" && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-500">
-                      <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} />
-                      Chính xác ({lastReactionMs}ms)
-                    </span>
-                  )}
-                  {status === "wrong" && wrongInfo && currentStep && (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500">
-                      <HugeiconsIcon icon={CancelCircleIcon} size={16} />
-                      Nhầm <code>{wrongInfo.label}</code> →{" "}
-                      <KeycapBadge combo={currentStep.combo} size="sm" tone="accent" />
-                    </span>
-                  )}
-                </div>
-                <Button size="sm" variant="ghost" onPress={() => loadNext(currentTarget.id)}>
-                  Bỏ qua
-                  <HugeiconsIcon icon={ArrowRight01Icon} size={14} />
-                </Button>
-              </div>
-            </Card.Content>
-          </Card>
+              <AppTooltip content="Bỏ qua câu này">
+                <button
+                  type="button"
+                  onClick={() => loadNext(currentTarget.id)}
+                  aria-label="Bỏ qua"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)] cursor-pointer"
+                >
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={15} />
+                </button>
+              </AppTooltip>
+            </div>
+
+            <div className="flex min-h-[24px] items-center justify-center">
+              {status === "correct" && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-500">
+                  <HugeiconsIcon icon={CheckmarkCircle02Icon} size={16} />
+                  Chính xác ({lastReactionMs}ms)
+                </span>
+              )}
+              {status === "wrong" && wrongInfo && currentStep && (
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-500">
+                  <HugeiconsIcon icon={CancelCircleIcon} size={16} />
+                  Nhầm <code>{wrongInfo.label}</code> →{" "}
+                  <KeycapBadge combo={currentStep.combo} size="sm" tone="accent" />
+                </span>
+              )}
+            </div>
+          </div>
 
           <div className="lg:col-span-5">
             <CommandCardGrid

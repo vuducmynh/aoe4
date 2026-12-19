@@ -1,5 +1,12 @@
-import { ProfileManagerView } from "@/features/profile-manager/ProfileManagerView";
+"use client";
 
-export default function ProfilesPage() {
-  return <ProfileManagerView />;
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+
+export default function ProfilesRedirectPage() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace("/?drawer=profile");
+  }, [router]);
+  return null;
 }

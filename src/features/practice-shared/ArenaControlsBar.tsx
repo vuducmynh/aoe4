@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Button, Switch } from "@heroui/react";
+import { useEffect, useState, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
   FullScreenIcon,
   SquareLock02Icon,
+  Target01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   disableArenaKeyboardLock,
@@ -14,6 +14,8 @@ import {
   type HintLevel,
 } from "@/domains/practice";
 import type { BrowserConflictKind } from "@/domains/rkp";
+import { AppTooltip } from "@/shared/ui/AppTooltip";
+import { cn } from "@/shared/utils/cn";
 
 interface ArenaControlsBarProps {
   hintLevel: HintLevel;
@@ -21,7 +23,8 @@ interface ArenaControlsBarProps {
   adaptiveEnabled?: boolean;
   onAdaptiveChange?: (val: boolean) => void;
   activeConflict?: BrowserConflictKind;
-  leftSlot?: React.ReactNode;
+  leftSlot?: ReactNode;
+  rightSlot?: ReactNode;
 }
 
 export function ArenaControlsBar({
@@ -31,6 +34,7 @@ export function ArenaControlsBar({
   onAdaptiveChange,
   activeConflict,
   leftSlot,
+  rightSlot,
 }: ArenaControlsBarProps) {
   const [isLocked, setIsLocked] = useState(false);
 
@@ -54,82 +58,114 @@ export function ArenaControlsBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)]/80 bg-[var(--surface)]/85 px-3 py-2 backdrop-blur-md">
+        {/* Left: Mode-specific controls + Hint Segmented Pill */}
         <div className="flex flex-wrap items-center gap-2">
           {leftSlot}
-          <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
-            {(
-              [
-                { id: "show", label: "Hiện" },
-                { id: "fade", label: "Mờ" },
-                { id: "hide", label: "Ẩn" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onHintLevelChange(opt.id)}
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                  hintLevel === opt.id
-                    ? "bg-amber-500 text-slate-950"
-                    : "text-[var(--muted)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+
+          <AppTooltip content="Mức gợi ý phím trên màn hình (Hiện rõ / Mờ dần / Ẩn tự nhớ)">
+            <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 p-0.5">
+              {(
+                [
+                  { id: "show", label: "Hiện" },
+                  { id: "fade", label: "Mờ" },
+                  { id: "hide", label: "Ẩn" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onHintLevelChange(opt.id)}
+                  className={cn(
+                    "inline-flex h-full items-center rounded-md px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer",
+                    hintLevel === opt.id
+                      ? "bg-amber-500 text-slate-950"
+                      : "text-[var(--muted)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </AppTooltip>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Right: Telemetry + Compact Icon Toggles with Tooltips */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {rightSlot}
+
           {typeof adaptiveEnabled === "boolean" && onAdaptiveChange && (
-            <Switch
-              size="sm"
-              isSelected={adaptiveEnabled}
-              onChange={onAdaptiveChange}
+            <AppTooltip
+              content={
+                adaptiveEnabled
+                  ? "Đang ưu tiên lặp lại phím hay sai / chậm (Bấm để tắt)"
+                  : "Bật ưu tiên lặp lại phím hay sai / phản xạ chậm"
+              }
             >
-              <Switch.Content className="flex items-center gap-1.5 text-xs font-medium text-[var(--foreground)]">
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-                <span>Ưu tiên phím yếu</span>
-              </Switch.Content>
-            </Switch>
+              <button
+                type="button"
+                aria-label="Ưu tiên phím yếu"
+                aria-pressed={adaptiveEnabled}
+                onClick={() => onAdaptiveChange(!adaptiveEnabled)}
+                className={cn(
+                  "inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer",
+                  adaptiveEnabled
+                    ? "border-amber-400/60 bg-amber-500/15 text-amber-500"
+                    : "border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:text-[var(--foreground)]"
+                )}
+              >
+                <HugeiconsIcon icon={Target01Icon} size={15} strokeWidth={2} />
+              </button>
+            </AppTooltip>
           )}
 
-          <Button
-            size="sm"
-            variant={isLocked ? "primary" : "secondary"}
-            onPress={() => void toggleKeyboardLock()}
-            className="font-semibold"
+          <AppTooltip
+            content={
+              isLocked
+                ? "Đang khóa phím trình duyệt (Bấm để thoát Fullscreen)"
+                : "Bật Fullscreen & khóa phím trình duyệt (chặn Ctrl+W đóng tab, F1–F6)"
+            }
           >
-            <HugeiconsIcon
-              icon={isLocked ? SquareLock02Icon : FullScreenIcon}
-              size={14}
-              strokeWidth={2}
-            />
-            {isLocked ? "Thoát khóa phím" : "Khóa phím (Fullscreen)"}
-          </Button>
+            <button
+              type="button"
+              aria-label="Khóa phím trình duyệt"
+              aria-pressed={isLocked}
+              onClick={() => void toggleKeyboardLock()}
+              className={cn(
+                "inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer",
+                isLocked
+                  ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-500"
+                  : "border-[var(--border)] bg-[var(--background)]/70 text-[var(--muted)] hover:border-amber-400/50 hover:text-[var(--foreground)]"
+              )}
+            >
+              <HugeiconsIcon
+                icon={isLocked ? SquareLock02Icon : FullScreenIcon}
+                size={15}
+                strokeWidth={2}
+              />
+            </button>
+          </AppTooltip>
         </div>
       </div>
 
+      {/* Contextual 1-line micro-alert ONLY when active key is browser-reserved & not locked */}
       {!isLocked &&
         (activeConflict === "close-tab" ||
           activeConflict === "switch-tab" ||
           activeConflict === "mouse-nav") && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-200">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-200">
             <span className="inline-flex items-center gap-1.5">
               <HugeiconsIcon icon={Alert02Icon} size={14} className="shrink-0 text-amber-500" />
               {activeConflict === "mouse-nav"
-                ? "Bấm nút hông chuột hoặc click M4/M5 trên mô hình chuột."
-                : "Phím trùng trình duyệt — bật Khóa phím (Fullscreen) hoặc click phím ảo bên dưới."}
+                ? "Bấm nút hông chuột hoặc click M4 / M5 ở mô hình chuột."
+                : "Phím trùng phím tắt trình duyệt — bật Khóa phím Fullscreen hoặc click trực tiếp phím ảo."}
             </span>
             <button
               type="button"
               onClick={() => void toggleKeyboardLock()}
               className="shrink-0 font-bold text-amber-500 underline cursor-pointer"
             >
-              Bật ngay
+              Khóa phím
             </button>
           </div>
         )}

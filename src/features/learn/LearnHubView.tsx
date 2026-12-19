@@ -12,7 +12,6 @@ import {
   KeyboardIcon,
   PlayIcon,
   Settings02Icon,
-  Target01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   COMMANDS_CATALOG,
@@ -236,7 +235,7 @@ function LearnHubInner() {
         }}
         variant="primary"
       >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Tabs.ListContainer>
             <Tabs.List aria-label="Các phần học" className="w-full sm:w-auto">
               <Tabs.Tab id="atlas" className="gap-1.5 font-semibold">
@@ -258,21 +257,6 @@ function LearnHubInner() {
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.ListContainer>
-
-          <div className="flex shrink-0 gap-2">
-            <Link href="/solo">
-              <Button variant="secondary" size="sm" className="font-semibold">
-                <HugeiconsIcon icon={Target01Icon} size={15} strokeWidth={2} />
-                Luyện phím đơn
-              </Button>
-            </Link>
-            <Link href="/combo">
-              <Button variant="primary" size="sm" className="font-semibold">
-                <HugeiconsIcon icon={FlashIcon} size={15} strokeWidth={2} />
-                Luyện Combo
-              </Button>
-            </Link>
-          </div>
         </div>
 
         {/* === TAB 1: INTERACTIVE HOTKEY ATLAS === */}

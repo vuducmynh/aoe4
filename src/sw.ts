@@ -21,24 +21,24 @@ const BUILD_TAG = typeof __APP_BUILD_ID__ === "string" ? __APP_BUILD_ID__ : "dev
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST ?? [],
-  skipWaiting: false, // Controlled smoothly via UI banner or explicit upgrade message
+  skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
-    // NEVER cache version.json — always hit network to detect new deployments instantly
+    // Always hit network for version.json so client immediately detects new builds
     {
       matcher: ({ url }) => url.pathname === "/version.json",
       handler: new NetworkOnly(),
     },
-    // HTML document navigations: NetworkFirst with quick fallback to precached offline shell
+    // HTML pages: NetworkFirst so fresh deployments arrive immediately, offline falls back cleanly to precache
     {
       matcher: ({ request }) => request.mode === "navigate",
       handler: new NetworkFirst({
         cacheName: `aoe4-pages-${BUILD_TAG}`,
-        networkTimeoutSeconds: 4,
+        networkTimeoutSeconds: 3,
       }),
     },
-    // Immutable Next.js build chunks & bundled AOE4 PNG icons
+    // Immutable build chunks & bundled AOE4 PNG assets
     {
       matcher: ({ url }) =>
         url.pathname.startsWith("/_next/static/") ||
@@ -51,7 +51,7 @@ const serwist = new Serwist({
   ],
 });
 
-// Delete ALL stale versioned runtime caches from older builds on activation
+// Automatically purge all stale cache buckets from older builds upon activation
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -70,7 +70,6 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// Listen for explicit instant-upgrade signal from our PWA Update Banner
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     void self.skipWaiting();
