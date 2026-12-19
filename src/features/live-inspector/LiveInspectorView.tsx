@@ -392,22 +392,21 @@ export function LiveInspectorView() {
         }
       />
 
-      {/* Main 2-Column Responsive Layout */}
-      <div className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-12 lg:items-start">
-        {/* Left: Live Spotlight Card + Reused Interactive Keyboard */}
-        <div className="flex min-w-0 flex-col gap-3 lg:col-span-8">
-          {/* Open Atmospheric Live Spotlight Stage */}
-          <section
-            aria-label="Màn hình hiển thị phím đang bấm"
-            className={cn(
-              "relative overflow-hidden rounded-2xl border bg-surface/90 p-4 transition-colors sm:p-5",
-              hasCompletedCombo
-                ? "border-emerald-400/60"
-                : isPinned
-                  ? "border-sky-400/60"
-                  : "border-border/80"
-            )}
-          >
+      {/* Desktop: [Spotlight 8 cols | History 4 cols (matched height)] over [Full-Width Keyboard 12 cols]
+          Mobile/Tablet: Spotlight -> Keyboard -> History */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        {/* Live Spotlight Card */}
+        <section
+          aria-label="Màn hình hiển thị phím đang bấm"
+          className={cn(
+            "relative order-1 min-w-0 overflow-hidden rounded-2xl border bg-surface/90 p-4 transition-colors sm:p-5 lg:order-1 lg:col-span-8",
+            hasCompletedCombo
+              ? "border-emerald-400/60"
+              : isPinned
+                ? "border-sky-400/60"
+                : "border-border/80"
+          )}
+        >
             {/* Atmospheric radial halo */}
             <div
               aria-hidden
@@ -419,7 +418,7 @@ export function LiveInspectorView() {
 
             {!displayedEntry ? (
               /* Idle Inviting State */
-              <div className="relative z-10 flex min-h-[210px] flex-col items-center justify-center gap-3 py-3 text-center">
+              <div className="relative z-10 flex min-h-[224px] flex-col items-center justify-center gap-3 py-2 text-center">
                 <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-500/10 text-amber-500 shadow-sm">
                   <HugeiconsIcon icon={KeyboardIcon} size={24} strokeWidth={1.9} />
                 </div>
@@ -456,7 +455,7 @@ export function LiveInspectorView() {
               /* Active Spotlight State */
               <div
                 key={spotlightKey}
-                className="motion-safe:animate-spotlight-in relative z-10 flex min-h-[210px] flex-col justify-between gap-3"
+                className="motion-safe:animate-spotlight-in relative z-10 flex min-h-[224px] flex-col justify-between gap-3"
               >
                 {/* Top Meta Strip: #seq, delta, pinned badge, queue count, status pill */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -740,7 +739,8 @@ export function LiveInspectorView() {
             )}
           </section>
 
-          {/* Reused SSOT Interactive Keyboard + Gaming Mouse */}
+        {/* Full-Width Reused SSOT Interactive Keyboard + Gaming Mouse (identical proportions to /, /learn, /combo) */}
+        <div className="order-2 min-w-0 lg:order-3 lg:col-span-12">
           <ResponsiveKeyboardSurface
             targetCombos={keyboardTargetCombos}
             correctCodes={keyboardCorrectCodes}
@@ -748,127 +748,130 @@ export function LiveInspectorView() {
             latchedModifiers={stickyModifiers}
             showZoneColors
             showValdemarHints
+            compact
             onKeyClick={handleVirtualKeyClick}
           />
         </div>
 
-        {/* Right: Numbered Command History Log */}
-        <aside
-          aria-label="Lịch sử lệnh đã bấm"
-          className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/90 lg:col-span-4"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-border/75 px-3.5 py-2.5">
-            <div className="flex items-center gap-2">
-              <HugeiconsIcon
-                icon={Activity01Icon}
-                size={15}
-                strokeWidth={2.1}
-                className="text-amber-500"
-              />
-              <h2 className="text-xs font-extrabold tracking-tight sm:text-sm">
-                Lịch sử lệnh
-              </h2>
-              <span className="rounded-md bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted">
-                {history.length}/{MAX_HISTORY_ENTRIES}
-              </span>
+        {/* Numbered Command History Log — matched height beside Spotlight on Desktop, below Keyboard on Mobile */}
+        <div className="order-3 min-w-0 lg:relative lg:order-2 lg:col-span-4">
+          <aside
+            aria-label="Lịch sử lệnh đã bấm"
+            className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/90 lg:absolute lg:inset-0"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/75 px-3.5 py-2.5">
+              <div className="flex items-center gap-2">
+                <HugeiconsIcon
+                  icon={Activity01Icon}
+                  size={15}
+                  strokeWidth={2.1}
+                  className="text-amber-500"
+                />
+                <h2 className="text-xs font-extrabold tracking-tight sm:text-sm">
+                  Lịch sử lệnh
+                </h2>
+                <span className="rounded-md bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted">
+                  {history.length}/{MAX_HISTORY_ENTRIES}
+                </span>
+              </div>
+
+              {isPinned && (
+                <button
+                  type="button"
+                  onClick={() => setPinnedSeq(null)}
+                  className="touch-key inline-flex items-center gap-1 rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-sky-300"
+                >
+                  <HugeiconsIcon icon={PinOffIcon} size={11} strokeWidth={2.2} />
+                  <span>Bỏ ghim</span>
+                </button>
+              )}
             </div>
 
-            {isPinned && (
-              <button
-                type="button"
-                onClick={() => setPinnedSeq(null)}
-                className="touch-key inline-flex items-center gap-1 rounded-md border border-sky-400/50 bg-sky-500/15 px-2 py-0.5 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-500/25 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-sky-300"
-              >
-                <HugeiconsIcon icon={PinOffIcon} size={11} strokeWidth={2.2} />
-                <span>Bỏ ghim</span>
-              </button>
-            )}
-          </div>
+            <div className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-2 lg:max-h-none">
+              {history.length === 0 ? (
+                <div className="flex h-full min-h-[160px] flex-col items-center justify-center gap-2 px-4 text-center text-xs text-muted">
+                  <p className="max-w-[240px] leading-relaxed">
+                    Mỗi phím hoặc combo bạn bấm sẽ xuất hiện theo số thứ tự{" "}
+                    <code className="font-mono font-semibold text-foreground">#1, #2, #3</code>{" "}
+                    tại đây.
+                  </p>
+                  <p className="text-[11px] opacity-80">
+                    Nhấn vào bất kỳ dòng nào để ghim và xem lại trên bàn phím.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {history.map((item) => {
+                    const rowPinned = pinnedSeq === item.seq;
+                    const rowActive = displayedEntry?.seq === item.seq;
+                    const rowCombo = item.completedCombos.length > 0;
+                    const deltaLabel = formatDeltaMs(item.deltaMs);
 
-          <div className="max-h-[460px] flex-1 overflow-y-auto p-2 lg:max-h-[580px]">
-            {history.length === 0 ? (
-              <div className="flex min-h-[180px] flex-col items-center justify-center gap-2 px-4 text-center text-xs text-muted">
-                <p className="max-w-[240px] leading-relaxed">
-                  Mỗi phím hoặc combo bạn bấm sẽ xuất hiện theo số thứ tự{" "}
-                  <code className="font-mono font-semibold text-foreground">#1, #2, #3</code>{" "}
-                  tại đây.
-                </p>
-                <p className="text-[11px] opacity-80">
-                  Nhấn vào bất kỳ dòng nào để ghim và xem lại trên bàn phím.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                {history.map((item) => {
-                  const rowPinned = pinnedSeq === item.seq;
-                  const rowActive = displayedEntry?.seq === item.seq;
-                  const rowCombo = item.completedCombos.length > 0;
-                  const deltaLabel = formatDeltaMs(item.deltaMs);
-
-                  return (
-                    <button
-                      key={`${item.seq}-${item.isDoubleTap ? "dt" : "st"}`}
-                      type="button"
-                      onClick={() =>
-                        setPinnedSeq((prev) => (prev === item.seq ? null : item.seq))
-                      }
-                      aria-pressed={rowPinned}
-                      className={cn(
-                        "touch-key flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                        rowPinned
-                          ? "border-sky-400/70 bg-sky-500/15"
-                          : rowActive
-                            ? rowCombo
-                              ? "border-emerald-400/60 bg-emerald-500/10"
-                              : "border-amber-400/55 bg-amber-500/10"
-                            : "border-transparent bg-background/55 hover:border-border hover:bg-surface-secondary/70"
-                      )}
-                    >
-                      <span className="w-7 shrink-0 font-mono text-[11px] font-bold text-muted">
-                        #{item.seq}
-                      </span>
-
-                      <KeycapBadge
-                        tokens={item.keyTokens}
-                        size="sm"
-                        tone={
-                          rowCombo
-                            ? "success"
-                            : item.primaryMatch
-                              ? "accent"
-                              : "muted"
+                    return (
+                      <button
+                        key={`${item.seq}-${item.isDoubleTap ? "dt" : "st"}`}
+                        type="button"
+                        onClick={() =>
+                          setPinnedSeq((prev) => (prev === item.seq ? null : item.seq))
                         }
-                        className="shrink-0"
-                      />
-
-                      <span
+                        aria-pressed={rowPinned}
                         className={cn(
-                          "min-w-0 flex-1 truncate text-xs font-semibold",
-                          item.primaryMatch ? "text-foreground" : "text-muted"
+                          "touch-key flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                          rowPinned
+                            ? "border-sky-400/70 bg-sky-500/15"
+                            : rowActive
+                              ? rowCombo
+                                ? "border-emerald-400/60 bg-emerald-500/10"
+                                : "border-amber-400/55 bg-amber-500/10"
+                              : "border-transparent bg-background/55 hover:border-border hover:bg-surface-secondary/70"
                         )}
                       >
-                        {item.primaryMatch?.shortVi ?? "Chưa gán"}
-                      </span>
+                        <span className="w-7 shrink-0 font-mono text-[11px] font-bold text-muted">
+                          #{item.seq}
+                        </span>
 
-                      <div className="flex shrink-0 items-center gap-1">
-                        {rowCombo && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
-                            Combo!
-                          </span>
-                        )}
-                        {deltaLabel && (
-                          <span className="font-mono text-[10px] text-muted">
-                            {deltaLabel}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </aside>
+                        <KeycapBadge
+                          tokens={item.keyTokens}
+                          size="sm"
+                          tone={
+                            rowCombo
+                              ? "success"
+                              : item.primaryMatch
+                                ? "accent"
+                                : "muted"
+                          }
+                          className="shrink-0"
+                        />
+
+                        <span
+                          className={cn(
+                            "min-w-0 flex-1 truncate text-xs font-semibold",
+                            item.primaryMatch ? "text-foreground" : "text-muted"
+                          )}
+                        >
+                          {item.primaryMatch?.shortVi ?? "Chưa gán"}
+                        </span>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          {rowCombo && (
+                            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                              Combo!
+                            </span>
+                          )}
+                          {deltaLabel && (
+                            <span className="font-mono text-[10px] text-muted">
+                              {deltaLabel}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );

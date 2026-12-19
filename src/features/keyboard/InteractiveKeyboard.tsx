@@ -99,11 +99,18 @@ const SPECIAL_KEY_FULL_NAMES: Readonly<Record<string, string>> = {
   MetaLeft: "Phím Windows",
 };
 
+type TooltipHorizontalAlign = "left" | "center" | "right";
+type TooltipVerticalPlacement = "top" | "bottom";
+
 interface HoveredKeyPreview {
   code: string;
   label: string;
   hint?: string;
-  x: number;
+  align: TooltipHorizontalAlign;
+  placement: TooltipVerticalPlacement;
+  /** px from left edge for left/center align, or px from right edge for right align */
+  offsetX: number;
+  /** px from top of kbContainerRef */
   y: number;
   maxWidth: number;
 }
@@ -453,25 +460,47 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
       const wrapRect = kbContainerRef.current.getBoundingClientRect();
       const keyRect = el.getBoundingClientRect();
-      const rawX = keyRect.left - wrapRect.left + keyRect.width / 2;
-      const pad = Math.min(130, wrapRect.width / 2 - 8);
-      const clampedX = Math.max(pad, Math.min(wrapRect.width - pad, rawX));
-      const topY = keyRect.top - wrapRect.top;
+      const edgeMargin = 8;
+      const maxWidth = Math.min(310, Math.max(200, wrapRect.width - edgeMargin * 2));
+      const halfMax = maxWidth / 2;
+      const rawCenterX = keyRect.left - wrapRect.left + keyRect.width / 2;
+
+      let align: TooltipHorizontalAlign = "center";
+      let offsetX = rawCenterX;
+      if (wrapRect.width - rawCenterX < halfMax + edgeMargin) {
+        align = "right";
+        offsetX = edgeMargin;
+      } else if (rawCenterX < halfMax + edgeMargin) {
+        align = "left";
+        offsetX = edgeMargin;
+      }
+
+      // Flip below Row 0 keys when near top of viewport so sticky header never overlaps the tooltip.
+      const placement: TooltipVerticalPlacement = keyRect.top < 135 ? "bottom" : "top";
+      const y =
+        placement === "bottom"
+          ? keyRect.bottom - wrapRect.top + 8
+          : keyRect.top - wrapRect.top - 8;
 
       setHoveredKey((prev) =>
         prev &&
         prev.code === code &&
         prev.hint === hint &&
-        Math.abs(prev.x - clampedX) < 1 &&
-        Math.abs(prev.y - topY) < 1
+        prev.align === align &&
+        prev.placement === placement &&
+        Math.abs(prev.offsetX - offsetX) < 1 &&
+        Math.abs(prev.y - y) < 1 &&
+        Math.abs(prev.maxWidth - maxWidth) < 1
           ? prev
           : {
               code,
               label,
               hint,
-              x: clampedX,
-              y: topY,
-              maxWidth: Math.min(280, Math.max(180, wrapRect.width - 16)),
+              align,
+              placement,
+              offsetX,
+              y,
+              maxWidth,
             }
       );
     },
@@ -544,24 +573,37 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
     if (!titleText) return null;
 
+    const positionStyle =
+      hoveredKey.align === "right"
+        ? {
+            right: hoveredKey.offsetX,
+            top: hoveredKey.y,
+            maxWidth: hoveredKey.maxWidth,
+          }
+        : {
+            left: hoveredKey.offsetX,
+            top: hoveredKey.y,
+            maxWidth: hoveredKey.maxWidth,
+          };
+
     return (
       <div
         role="tooltip"
-        style={{
-          left: hoveredKey.x,
-          top: hoveredKey.y,
-          maxWidth: hoveredKey.maxWidth,
-        }}
-        className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-xl border border-border bg-overlay px-2.5 py-1.5 text-left text-xs text-overlay-foreground shadow-xl"
+        style={positionStyle}
+        className={cn(
+          "pointer-events-none absolute z-50 w-max rounded-xl border border-border bg-overlay px-3 py-2 text-left text-xs text-overlay-foreground shadow-xl",
+          hoveredKey.align === "center" && "-translate-x-1/2",
+          hoveredKey.placement === "top" && "-translate-y-full"
+        )}
       >
-        <div className="flex items-start justify-between gap-2">
-          <span className="font-bold leading-snug">{titleText}</span>
-          <kbd className="shrink-0 rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
+        <div className="flex items-start justify-between gap-2.5">
+          <span className="min-w-0 font-bold leading-snug">{titleText}</span>
+          <kbd className="mt-0.5 shrink-0 whitespace-nowrap rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
             {badgeLabel}
           </kbd>
         </div>
         {subText && (
-          <div className="mt-0.5 text-[11px] font-normal leading-snug text-muted">
+          <div className="mt-1 text-[11px] font-normal leading-snug text-muted">
             {subText}
           </div>
         )}
