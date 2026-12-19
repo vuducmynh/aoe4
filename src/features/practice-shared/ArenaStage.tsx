@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { cn } from "@/shared/utils/cn";
 
@@ -37,7 +37,7 @@ const ICON_RING_BY_TONE: Record<ArenaStageTone, string> = {
 /**
  * Shared flat Open Atmospheric Stage used across Solo, Combo, Learn, and Grid views.
  */
-export function ArenaStage({
+export const ArenaStage = memo(function ArenaStage({
   tone,
   iconSrc,
   iconAlt,
@@ -68,9 +68,7 @@ export function ArenaStage({
       />
 
       {eyebrow && (
-        <div className="text-xs font-semibold text-[var(--muted)]">
-          {eyebrow}
-        </div>
+        <div className="text-xs font-semibold text-muted">{eyebrow}</div>
       )}
 
       {iconSrc && (
@@ -90,13 +88,9 @@ export function ArenaStage({
         <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl lg:text-3xl">
           {title}
         </h1>
-        {subtitle && (
-          <p className="text-xs text-[var(--muted)]">{subtitle}</p>
-        )}
+        {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
         {note && (
-          <p className="mx-auto max-w-lg text-xs text-[var(--muted)]/90">
-            {note}
-          </p>
+          <p className="mx-auto max-w-lg text-xs text-muted/90">{note}</p>
         )}
       </header>
 
@@ -114,4 +108,4 @@ export function ArenaStage({
       )}
     </section>
   );
-}
+});

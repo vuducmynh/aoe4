@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Tooltip } from "@heroui/react";
-import { useDeviceProfile } from "@/features/device/useDeviceProfile";
+import { useHasHover } from "@/features/device/useDeviceProfile";
 
 interface AppTooltipProps {
   content: ReactNode;
@@ -15,20 +15,30 @@ export function AppTooltip({
   children,
   placement = "bottom",
 }: AppTooltipProps) {
-  const device = useDeviceProfile();
+  const hasHover = useHasHover();
 
-  if (!device.hasHover) {
+  if (!hasHover) {
     return <>{children}</>;
   }
 
   return (
     <Tooltip delay={220} closeDelay={60}>
-      <Tooltip.Trigger className="inline-flex">{children}</Tooltip.Trigger>
+      <Tooltip.Trigger
+        className="inline-flex"
+        render={(domProps) => {
+          const { role: _role, tabIndex: _tabIndex, ...spanProps } = domProps;
+          void _role;
+          void _tabIndex;
+          return <span {...spanProps} />;
+        }}
+      >
+        {children}
+      </Tooltip.Trigger>
       <Tooltip.Content
         placement={placement}
         showArrow
         offset={8}
-        className="z-50 max-w-xs rounded-lg border border-[var(--border)] bg-[var(--overlay)] px-2.5 py-1.5 text-xs font-medium text-[var(--overlay-foreground)] shadow-xl"
+        className="z-70 max-w-xs rounded-lg border border-border bg-overlay px-2.5 py-1.5 text-xs font-medium text-overlay-foreground shadow-xl"
       >
         <Tooltip.Arrow />
         {content}

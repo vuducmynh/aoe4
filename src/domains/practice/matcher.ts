@@ -37,6 +37,25 @@ export interface DoubleTapState {
   timestamp: number;
 }
 
+function getStandaloneModifierFamily(
+  code: string
+): "ctrl" | "shift" | "alt" | null {
+  if (code === "ControlLeft" || code === "ControlRight") return "ctrl";
+  if (code === "ShiftLeft" || code === "ShiftRight") return "shift";
+  if (code === "AltLeft" || code === "AltRight") return "alt";
+  return null;
+}
+
+function isStandaloneModifierCombo(combo: NormalizedKeyCombo): boolean {
+  return (
+    !combo.isMouse &&
+    getStandaloneModifierFamily(combo.code) !== null &&
+    !combo.ctrl &&
+    !combo.shift &&
+    !combo.alt
+  );
+}
+
 function matchesSingleStep(
   input: InputSnapshot,
   target: NormalizedKeyCombo
@@ -44,11 +63,23 @@ function matchesSingleStep(
   if (target.isMouse !== input.isMouse) return false;
   if (target.isMouse) {
     return (
+      target.code === input.code &&
       target.mouseButton === input.mouseButton &&
       target.ctrl === input.ctrl &&
       target.shift === input.shift &&
       target.alt === input.alt
     );
+  }
+  if (isStandaloneModifierCombo(target)) {
+    const targetMod = getStandaloneModifierFamily(target.code);
+    const inputMod = getStandaloneModifierFamily(input.code);
+    if (targetMod === null || targetMod !== inputMod) return false;
+    // Allow either browser keydown (own modifier flag true) or virtual click (flag false)
+    // while ensuring no OTHER unintended modifiers are held.
+    const otherCtrl = targetMod === "ctrl" ? false : input.ctrl;
+    const otherShift = targetMod === "shift" ? false : input.shift;
+    const otherAlt = targetMod === "alt" ? false : input.alt;
+    return !otherCtrl && !otherShift && !otherAlt;
   }
   return (
     target.code === input.code &&
@@ -68,7 +99,7 @@ function findMissingModifiers(
     const sameMainKey =
       combo.isMouse === input.isMouse &&
       (combo.isMouse
-        ? combo.mouseButton === input.mouseButton
+        ? combo.code === input.code && combo.mouseButton === input.mouseButton
         : combo.code === input.code);
 
     if (!sameMainKey) continue;
@@ -89,7 +120,7 @@ function findMissingModifiers(
 /**
  * Pure, deterministic input matcher supporting physical KeyboardEvent.code (immune to
  * Vietnamese Unikey/IME & CapsLock!), modifiers, double-tap sequences, alternate bindings,
- * and Mouse X1/X2 side buttons.
+ * standalone modifier bindings (e.g. orbit = Alt), and Mouse X1/X2 side buttons.
  */
 export function evaluatePracticeInput(params: {
   input: InputSnapshot;
@@ -98,9 +129,19 @@ export function evaluatePracticeInput(params: {
 }): { result: MatchResult; nextDoubleTap: DoubleTapState | null } {
   const { input, acceptedCombos, pendingDoubleTap } = params;
 
-  // Never penalize holding down standalone Ctrl / Shift / Alt / Meta
-  if (!input.isMouse && PURE_MODIFIER_CODES.has(input.code)) {
+  // Ignore empty or unidentified codes from mobile virtual keyboards / IMEs
+  if (!input.isMouse && (!input.code || input.code === "Unidentified")) {
     return { result: { status: "ignore" }, nextDoubleTap: pendingDoubleTap };
+  }
+
+  // Never penalize holding down standalone Ctrl / Shift / Alt / Meta — UNLESS explicitly expected
+  if (!input.isMouse && PURE_MODIFIER_CODES.has(input.code)) {
+    const expectsThisModifier = acceptedCombos.some(
+      (c) => isStandaloneModifierCombo(c) && matchesSingleStep(input, c)
+    );
+    if (!expectsThisModifier) {
+      return { result: { status: "ignore" }, nextDoubleTap: pendingDoubleTap };
+    }
   }
 
   // Ignore non-game system keys (Escape, PrintScreen, Volume, etc.) unless expected

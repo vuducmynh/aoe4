@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { Button } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -21,7 +27,11 @@ import {
   VolumeMute01Icon,
   WifiOff01Icon,
 } from "@hugeicons/core-free-icons";
-import { useApp } from "./AppProvider";
+import {
+  usePreferences,
+  useProfile,
+  usePwa,
+} from "./AppProvider";
 import { QuickSearchModal } from "./QuickSearchModal";
 import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 import { ProfileDrawer } from "@/features/profile-manager/ProfileDrawer";
@@ -67,42 +77,134 @@ const GAME_MODES = [
   },
 ];
 
+const URL_SYNC_EVENT = "aoe4:url-sync";
+
+const emptySubscribe = () => () => {};
+const getTrueSnapshot = () => true;
+const getFalseSnapshot = () => false;
+
+function subscribeUrlDrawer(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("popstate", callback);
+  window.addEventListener(URL_SYNC_EVENT, callback);
+  return () => {
+    window.removeEventListener("popstate", callback);
+    window.removeEventListener(URL_SYNC_EVENT, callback);
+  };
+}
+
+function getUrlDrawerSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("drawer") === "profile";
+}
+
+function stripDrawerQueryParam(): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has("drawer")) return;
+  url.searchParams.delete("drawer");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(null, "", next);
+  window.dispatchEvent(new Event(URL_SYNC_EVENT));
+}
+
+/**
+ * Isolated leaf theme toggle so mount detection never re-renders the entire AppShell.
+ */
+function ThemeToggle() {
+  const { resolvedTheme, setTheme } = useTheme();
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    getTrueSnapshot,
+    getFalseSnapshot
+  );
+  const isDark = !isClient || resolvedTheme === "dark";
+
+  return (
+    <AppTooltip content={isDark ? "Chuyển sang nền Sáng" : "Chuyển sang nền Tối"}>
+      <Button
+        size="sm"
+        variant="ghost"
+        isIconOnly
+        aria-label="Đổi Sáng / Tối"
+        onPress={() => setTheme(isDark ? "light" : "dark")}
+      >
+        <HugeiconsIcon
+          icon={isDark ? Sun03Icon : Moon02Icon}
+          size={17}
+          strokeWidth={1.8}
+        />
+      </Button>
+    </AppTooltip>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { resolvedTheme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const { activeProfile, preferences, updatePreferences, pwa } = useApp();
+
+  const { activeProfile } = useProfile();
+  const { preferences, updatePreferences } = usePreferences();
+  const pwa = usePwa();
   const device = useDeviceProfile();
 
-  useEffect(() => {
-    setMounted(true);
-    if (typeof window !== "undefined") {
-      const sp = new URLSearchParams(window.location.search);
-      if (sp.get("drawer") === "profile" || pathname.startsWith("/profiles")) {
-        setDrawerOpen(true);
-      }
-    }
-  }, [pathname]);
+  const urlRequestsDrawer = useSyncExternalStore(
+    subscribeUrlDrawer,
+    getUrlDrawerSnapshot,
+    getFalseSnapshot
+  );
+
+  const isDrawerOpen = drawerOpen || urlRequestsDrawer;
+
+  const openSearch = useCallback(() => {
+    setDrawerOpen(false);
+    stripDrawerQueryParam();
+    setSearchOpen(true);
+  }, []);
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+  }, []);
+
+  const openDrawer = useCallback(() => {
+    setSearchOpen(false);
+    setDrawerOpen(true);
+  }, []);
+
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+    stripDrawerQueryParam();
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.code === "KeyK"
+      ) {
         e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      } else if (e.key === "Escape" && drawerOpen) {
-        setDrawerOpen(false);
+        setSearchOpen((prev) => {
+          const next = !prev;
+          if (next) {
+            setDrawerOpen(false);
+            stripDrawerQueryParam();
+          }
+          return next;
+        });
+      } else if (e.key === "Escape" && isDrawerOpen && !searchOpen) {
+        e.preventDefault();
+        closeDrawer();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen]);
-
-  const isDark = !mounted || resolvedTheme === "dark";
+  }, [closeDrawer, isDrawerOpen, searchOpen]);
 
   return (
-    <div className="relative flex min-h-dvh flex-col bg-[var(--background)] text-[var(--foreground)]">
+    <div className="relative flex min-h-dvh flex-col bg-background text-foreground">
       {/* Atmospheric subtle gold ambient glow */}
       <div
         aria-hidden
@@ -110,11 +212,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
 
       {/* Top Game HUD Bar */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border)]/65 bg-[var(--surface)]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-border/65 bg-surface/85 backdrop-blur-xl">
         <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-2 px-3 sm:px-4 md:h-14 lg:gap-3 lg:px-6">
           {/* Left: Compact Game Emblem */}
-          <Link href="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/50 bg-gradient-to-br from-amber-500/25 to-slate-900">
+          <Link
+            href="/"
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/50 bg-linear-to-br from-amber-500/25 to-slate-900">
               <HugeiconsIcon
                 icon={Crown02Icon}
                 size={17}
@@ -130,7 +235,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* Center: Bold 4-Mode Segmented Switcher (Tablet md: shortLabel, Desktop >= lg: full label) */}
           <nav
             aria-label="Chế độ luyện tập"
-            className="hidden items-center gap-0.5 rounded-xl border border-[var(--border)]/90 bg-[var(--background)]/80 p-1 md:flex lg:gap-1"
+            className="hidden items-center gap-0.5 rounded-xl border border-border/90 bg-background/80 p-1 md:flex lg:gap-1"
           >
             {GAME_MODES.map((mode) => {
               const active = mode.match(pathname);
@@ -140,10 +245,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                     href={mode.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-bold transition-all lg:px-3",
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-bold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:px-3",
                       active
                         ? "bg-amber-500 text-slate-950 shadow-sm"
-                        : "text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
+                        : "text-muted hover:bg-surface-secondary hover:text-foreground"
                     )}
                   >
                     <HugeiconsIcon icon={mode.icon} size={15} strokeWidth={2.1} />
@@ -159,7 +264,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex shrink-0 items-center gap-1.5">
             {!pwa.isOnline && (
               <AppTooltip content="Đang hoạt động ngoại tuyến (Offline)">
-                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-500">
+                <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-600 dark:text-amber-400">
                   <HugeiconsIcon icon={WifiOff01Icon} size={13} />
                   <span className="hidden lg:inline">Offline</span>
                 </span>
@@ -176,21 +281,21 @@ export function AppShell({ children }: { children: ReactNode }) {
               {device.showDesktopShortcuts ? (
                 <button
                   type="button"
-                  onClick={() => setSearchOpen(true)}
+                  onClick={openSearch}
                   aria-label="Tìm nhanh phím tắt"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)]/75 px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
+                  className="touch-key inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background/75 px-2.5 text-xs text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span className="hidden sm:inline">Tìm...</span>
-                  <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 font-mono text-[10px] leading-none">
+                  <kbd className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[10px] leading-none">
                     Ctrl K
                   </kbd>
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => setSearchOpen(true)}
+                  onClick={openSearch}
                   aria-label="Tìm nhanh phím tắt"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]/75 text-[var(--muted)] transition-colors hover:border-amber-400/50 hover:text-[var(--foreground)] cursor-pointer"
+                  className="touch-key inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background/75 text-muted transition-colors hover:border-amber-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <HugeiconsIcon icon={Search01Icon} size={15} strokeWidth={2} />
                 </button>
@@ -201,12 +306,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 aria-label="Hồ sơ .rkp & cài đặt phím"
-                onClick={() => setDrawerOpen(true)}
+                aria-expanded={isDrawerOpen}
+                onClick={openDrawer}
                 className={cn(
-                  "inline-flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold transition-colors cursor-pointer lg:w-auto lg:px-2.5",
-                  drawerOpen
-                    ? "border-amber-400 bg-amber-500/15 text-amber-500"
-                    : "border-[var(--border)] bg-[var(--surface-secondary)]/80 text-[var(--foreground)] hover:border-amber-400/50"
+                  "touch-key inline-flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:w-auto lg:px-2.5",
+                  isDrawerOpen
+                    ? "border-amber-400 bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                    : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50"
                 )}
               >
                 <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
@@ -248,21 +354,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Button>
             </AppTooltip>
 
-            <AppTooltip content={isDark ? "Chuyển sang nền Sáng" : "Chuyển sang nền Tối"}>
-              <Button
-                size="sm"
-                variant="ghost"
-                isIconOnly
-                aria-label="Đổi Sáng / Tối"
-                onPress={() => setTheme(isDark ? "light" : "dark")}
-              >
-                <HugeiconsIcon
-                  icon={isDark ? Sun03Icon : Moon02Icon}
-                  size={17}
-                  strokeWidth={1.8}
-                />
-              </Button>
-            </AppTooltip>
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -275,7 +367,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Phone Native-PWA Bottom Tab Bar (< md) */}
       <nav
         aria-label="Chế độ luyện tập di động"
-        className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)]/80 bg-[var(--surface)]/95 backdrop-blur-xl pb-safe"
+        className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-surface/95 backdrop-blur-xl pb-safe"
       >
         <div className="mx-auto grid max-w-md grid-cols-4 px-1 pt-1">
           {GAME_MODES.map((mode) => {
@@ -286,10 +378,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 href={mode.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition-colors select-none touch-manipulation",
+                  "touch-key relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition-colors select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   active
                     ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                    : "text-[var(--muted)] active:bg-[var(--surface-secondary)]"
+                    : "text-muted active:bg-surface-secondary"
                 )}
               >
                 {active && (
@@ -310,8 +402,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </nav>
 
-      <QuickSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
-      <ProfileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
+      {searchOpen && <QuickSearchModal onClose={closeSearch} />}
+      <ProfileDrawer open={isDrawerOpen} onClose={closeDrawer} />
     </div>
   );
 }

@@ -985,3 +985,16 @@ export function resolveComboLessons(
     };
   });
 }
+
+/**
+ * Canonical fuzzy-search fields for any resolved Valdemar combo lesson.
+ */
+export function getComboSearchFields(combo: ResolvedComboLesson): string[] {
+  return [
+    combo.titleVi,
+    combo.subtitleVi,
+    combo.category,
+    ...combo.steps.map((s) => s.labelVi),
+    ...combo.steps.map((s) => s.primary?.shortLabel ?? ""),
+  ];
+}

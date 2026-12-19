@@ -2,10 +2,11 @@
 
 import {
   createContext,
+  use,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -43,8 +44,9 @@ import {
   usePwaUpdater,
   type PwaController,
 } from "@/features/pwa-updater/usePwaUpdater";
+import { setSoundMuted } from "@/shared/ui/SoundEngine";
 
-interface AppContextValue {
+export interface ProfileContextValue {
   hydrated: boolean;
   defaultProfile: ParsedRkpProfile;
   activeProfile: ParsedRkpProfile;
@@ -52,34 +54,78 @@ interface AppContextValue {
   customUploadedAt: string | null;
   resolvedCombos: ResolvedComboLesson[];
   excludedSet: Set<string>;
-  preferences: UserPreferences;
-  masteryMap: Record<string, CommandMastery>;
-  pwa: PwaController;
-
-  // Actions
   importCustomRkp: (fileName: string, rawContent: string) => Promise<ParsedRkpProfile>;
   resetToDefaultValdy: () => Promise<void>;
   toggleExcludeCommand: (commandId: string) => Promise<void>;
   setExcludedCommands: (commands: string[]) => Promise<void>;
   resetExclusionsToDefault: () => Promise<void>;
-  updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
-  toggleSettingChecked: (settingId: string) => Promise<void>;
-  recordAttempt: (id: string, correct: boolean, reactionMs: number) => Promise<void>;
-  clearMastery: () => Promise<void>;
-  setHintLevel: (level: HintLevel) => Promise<void>;
 }
 
-const AppContext = createContext<AppContextValue | null>(null);
+export interface PreferencesContextValue {
+  hydrated: boolean;
+  preferences: UserPreferences;
+  updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  setHintLevel: (level: HintLevel) => Promise<void>;
+  toggleSettingChecked: (settingId: string) => Promise<void>;
+}
+
+export interface MasteryActionsContextValue {
+  recordAttempt: (id: string, correct: boolean, reactionMs: number) => Promise<void>;
+  clearMastery: () => Promise<void>;
+  getMasterySnapshot: () => Record<string, CommandMastery>;
+}
+
+const ProfileContext = createContext<ProfileContextValue | null>(null);
+const PreferencesContext = createContext<PreferencesContextValue | null>(null);
+const MasteryStateContext = createContext<Record<string, CommandMastery> | null>(
+  null
+);
+const MasteryActionsContext = createContext<MasteryActionsContextValue | null>(
+  null
+);
+const PwaContext = createContext<PwaController | null>(null);
+
+function computeExcludedSet(
+  excludedCommands: string[] | null,
+  commandMap: ParsedRkpProfile["commandMap"]
+): Set<string> {
+  if (excludedCommands === null) {
+    const defaults = new Set<string>(getDefaultExcludedCommands());
+    for (const cmd of Object.keys(commandMap)) {
+      if (!COMMANDS_CATALOG[cmd]) {
+        defaults.add(cmd);
+      }
+    }
+    return defaults;
+  }
+  return new Set(excludedCommands);
+}
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const defaultProfile = useMemo(() => getDefaultValdyProfile(), []);
-  const [activeProfile, setActiveProfile] = useState<ParsedRkpProfile>(defaultProfile);
+  const [activeProfile, setActiveProfile] =
+    useState<ParsedRkpProfile>(defaultProfile);
   const [isCustomProfile, setIsCustomProfile] = useState(false);
   const [customUploadedAt, setCustomUploadedAt] = useState<string | null>(null);
-  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
-  const [masteryMap, setMasteryMap] = useState<Record<string, CommandMastery>>({});
+  const [preferences, setPreferences] =
+    useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [masteryMap, setMasteryMap] = useState<Record<string, CommandMastery>>(
+    {}
+  );
   const [hydrated, setHydrated] = useState(false);
   const pwa = usePwaUpdater();
+
+  // Synchronous mirrors mutated ONLY in callbacks/effects (zero render-phase writes)
+  const activeProfileRef = useRef<ParsedRkpProfile>(defaultProfile);
+  const preferencesRef = useRef<UserPreferences>(DEFAULT_PREFERENCES);
+  const masteryRef = useRef<Record<string, CommandMastery>>({});
+  const dirtyPrefKeysRef = useRef<Set<keyof UserPreferences>>(new Set());
+  const profileDirtyRef = useRef(false);
+  const masteryClearedRef = useRef(false);
+
+  useEffect(() => {
+    setSoundMuted(!preferences.soundEnabled);
+  }, [preferences.soundEnabled]);
 
   useEffect(() => {
     let mounted = true;
@@ -91,19 +137,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ]);
       if (!mounted) return;
 
-      if (customRec) {
+      if (!profileDirtyRef.current && customRec) {
         try {
           const parsed = parseRkpFile(customRec.rawContent, customRec.fileName);
+          activeProfileRef.current = parsed;
           setActiveProfile(parsed);
           setIsCustomProfile(true);
           setCustomUploadedAt(customRec.uploadedAt);
         } catch {
+          activeProfileRef.current = defaultProfile;
           setActiveProfile(defaultProfile);
           setIsCustomProfile(false);
         }
       }
-      setPreferences(prefs);
-      setMasteryMap(mastery);
+
+      // Preserve any preference toggled by the user before IndexedDB hydration finished
+      let mergedPrefs = prefs;
+      if (dirtyPrefKeysRef.current.size > 0) {
+        const overrides: Partial<UserPreferences> = {};
+        const assignPref = <K extends keyof UserPreferences>(key: K) => {
+          overrides[key] = preferencesRef.current[key];
+        };
+        for (const key of dirtyPrefKeysRef.current) {
+          assignPref(key);
+        }
+        mergedPrefs = { ...prefs, ...overrides, id: "prefs" };
+      }
+      preferencesRef.current = mergedPrefs;
+      setPreferences(mergedPrefs);
+      setSoundMuted(!mergedPrefs.soundEnabled);
+
+      // Preserve any attempts recorded before IndexedDB hydration finished
+      const mergedMastery = masteryClearedRef.current
+        ? { ...masteryRef.current }
+        : { ...mastery, ...masteryRef.current };
+      masteryRef.current = mergedMastery;
+      setMasteryMap(mergedMastery);
+
       setHydrated(true);
     }
     void hydrate();
@@ -117,26 +187,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [activeProfile]
   );
 
-  const excludedSet = useMemo(() => {
-    if (preferences.excludedCommands === null) {
-      // Default: exclude everything not marked defaultIncluded in catalog
-      const defaults = new Set<string>(getDefaultExcludedCommands());
-      for (const cmd of Object.keys(activeProfile.commandMap)) {
-        if (!COMMANDS_CATALOG[cmd]) {
-          defaults.add(cmd);
-        }
+  const excludedSet = useMemo(
+    () => computeExcludedSet(preferences.excludedCommands, activeProfile.commandMap),
+    [preferences.excludedCommands, activeProfile.commandMap]
+  );
+
+  const applyPreferencePatch = useCallback(
+    async (
+      updater: (prev: UserPreferences) => Partial<UserPreferences>
+    ): Promise<void> => {
+      const patch = updater(preferencesRef.current);
+      for (const key of Object.keys(patch) as Array<keyof UserPreferences>) {
+        dirtyPrefKeysRef.current.add(key);
       }
-      return defaults;
-    }
-    return new Set(preferences.excludedCommands);
-  }, [preferences.excludedCommands, activeProfile.commandMap]);
+      const optimistic: UserPreferences = {
+        ...preferencesRef.current,
+        ...patch,
+        id: "prefs",
+        updatedAt: new Date().toISOString(),
+      };
+      preferencesRef.current = optimistic;
+      setPreferences(optimistic);
+
+      if (patch.soundEnabled !== undefined) {
+        setSoundMuted(!patch.soundEnabled);
+      }
+
+      await savePreferences(patch);
+    },
+    []
+  );
 
   const importCustomRkp = useCallback(
     async (fileName: string, rawContent: string) => {
       const parsed = parseRkpFile(rawContent, fileName);
-      const saved = await saveCustomProfile(fileName, rawContent);
+      profileDirtyRef.current = true;
+      activeProfileRef.current = parsed;
       setActiveProfile(parsed);
       setIsCustomProfile(true);
+      const saved = await saveCustomProfile(fileName, rawContent);
       setCustomUploadedAt(saved.uploadedAt);
       return parsed;
     },
@@ -144,77 +233,91 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const resetToDefaultValdy = useCallback(async () => {
-    await clearCustomProfile();
+    profileDirtyRef.current = true;
+    activeProfileRef.current = defaultProfile;
     setActiveProfile(defaultProfile);
     setIsCustomProfile(false);
     setCustomUploadedAt(null);
+    await clearCustomProfile();
   }, [defaultProfile]);
 
-  const setExcludedCommands = useCallback(async (commands: string[]) => {
-    const next = await savePreferences({ excludedCommands: commands });
-    setPreferences(next);
-  }, []);
+  const setExcludedCommands = useCallback(
+    async (commands: string[]) => {
+      await applyPreferencePatch(() => ({ excludedCommands: commands }));
+    },
+    [applyPreferencePatch]
+  );
 
   const toggleExcludeCommand = useCallback(
     async (commandId: string) => {
-      const nextSet = new Set(excludedSet);
-      if (nextSet.has(commandId)) {
-        nextSet.delete(commandId);
-      } else {
-        nextSet.add(commandId);
-      }
-      await setExcludedCommands([...nextSet]);
+      await applyPreferencePatch((prev) => {
+        const nextSet = computeExcludedSet(
+          prev.excludedCommands,
+          activeProfileRef.current.commandMap
+        );
+        if (nextSet.has(commandId)) {
+          nextSet.delete(commandId);
+        } else {
+          nextSet.add(commandId);
+        }
+        return { excludedCommands: [...nextSet] };
+      });
     },
-    [excludedSet, setExcludedCommands]
+    [applyPreferencePatch]
   );
 
   const resetExclusionsToDefault = useCallback(async () => {
-    const next = await savePreferences({ excludedCommands: null });
-    setPreferences(next);
-  }, []);
+    await applyPreferencePatch(() => ({ excludedCommands: null }));
+  }, [applyPreferencePatch]);
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {
-      const next = await savePreferences(patch);
-      setPreferences(next);
+      await applyPreferencePatch(() => patch);
     },
-    []
+    [applyPreferencePatch]
   );
 
   const setHintLevel = useCallback(
     async (level: HintLevel) => {
-      await updatePreferences({ hintLevel: level });
+      await applyPreferencePatch(() => ({ hintLevel: level }));
     },
-    [updatePreferences]
+    [applyPreferencePatch]
   );
 
   const toggleSettingChecked = useCallback(
     async (settingId: string) => {
-      const set = new Set(preferences.checkedSettingsIds);
-      if (set.has(settingId)) set.delete(settingId);
-      else set.add(settingId);
-      await updatePreferences({ checkedSettingsIds: [...set] });
+      await applyPreferencePatch((prev) => {
+        const set = new Set(prev.checkedSettingsIds);
+        if (set.has(settingId)) set.delete(settingId);
+        else set.add(settingId);
+        return { checkedSettingsIds: [...set] };
+      });
     },
-    [preferences.checkedSettingsIds, updatePreferences]
+    [applyPreferencePatch]
   );
 
   const recordAttempt = useCallback(
     async (id: string, correct: boolean, reactionMs: number) => {
-      setMasteryMap((prev) => {
-        const updated = updateMasteryStats(prev[id], id, correct, reactionMs);
-        void saveMasteryRecord(updated);
-        return { ...prev, [id]: updated };
-      });
+      const prev = masteryRef.current;
+      const updated = updateMasteryStats(prev[id], id, correct, reactionMs);
+      const next = { ...prev, [id]: updated };
+      masteryRef.current = next;
+      setMasteryMap(next);
+      await saveMasteryRecord(updated);
     },
     []
   );
 
   const clearMastery = useCallback(async () => {
-    await resetAllMastery();
+    masteryClearedRef.current = true;
+    masteryRef.current = {};
     setMasteryMap({});
+    await resetAllMastery();
   }, []);
 
-  const value = useMemo<AppContextValue>(
+  const getMasterySnapshot = useCallback(() => masteryRef.current, []);
+
+  const profileValue = useMemo<ProfileContextValue>(
     () => ({
       hydrated,
       defaultProfile,
@@ -223,19 +326,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       customUploadedAt,
       resolvedCombos,
       excludedSet,
-      preferences,
-      masteryMap,
-      pwa,
       importCustomRkp,
       resetToDefaultValdy,
       toggleExcludeCommand,
       setExcludedCommands,
       resetExclusionsToDefault,
-      updatePreferences,
-      toggleSettingChecked,
-      recordAttempt,
-      clearMastery,
-      setHintLevel,
     }),
     [
       hydrated,
@@ -245,27 +340,79 @@ export function AppProvider({ children }: { children: ReactNode }) {
       customUploadedAt,
       resolvedCombos,
       excludedSet,
-      preferences,
-      masteryMap,
-      pwa,
       importCustomRkp,
       resetToDefaultValdy,
       toggleExcludeCommand,
       setExcludedCommands,
       resetExclusionsToDefault,
-      updatePreferences,
-      toggleSettingChecked,
-      recordAttempt,
-      clearMastery,
-      setHintLevel,
     ]
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  const preferencesValue = useMemo<PreferencesContextValue>(
+    () => ({
+      hydrated,
+      preferences,
+      updatePreferences,
+      setHintLevel,
+      toggleSettingChecked,
+    }),
+    [
+      hydrated,
+      preferences,
+      updatePreferences,
+      setHintLevel,
+      toggleSettingChecked,
+    ]
+  );
+
+  const masteryActionsValue = useMemo<MasteryActionsContextValue>(
+    () => ({
+      recordAttempt,
+      clearMastery,
+      getMasterySnapshot,
+    }),
+    [recordAttempt, clearMastery, getMasterySnapshot]
+  );
+
+  return (
+    <ProfileContext value={profileValue}>
+      <PreferencesContext value={preferencesValue}>
+        <MasteryActionsContext value={masteryActionsValue}>
+          <MasteryStateContext value={masteryMap}>
+            <PwaContext value={pwa}>{children}</PwaContext>
+          </MasteryStateContext>
+        </MasteryActionsContext>
+      </PreferencesContext>
+    </ProfileContext>
+  );
 }
 
-export function useApp(): AppContextValue {
-  const ctx = useContext(AppContext);
-  if (!ctx) throw new Error("useApp must be used inside AppProvider");
+export function useProfile(): ProfileContextValue {
+  const ctx = use(ProfileContext);
+  if (!ctx) throw new Error("useProfile must be used inside AppProvider");
+  return ctx;
+}
+
+export function usePreferences(): PreferencesContextValue {
+  const ctx = use(PreferencesContext);
+  if (!ctx) throw new Error("usePreferences must be used inside AppProvider");
+  return ctx;
+}
+
+export function useMastery(): Record<string, CommandMastery> {
+  const ctx = use(MasteryStateContext);
+  if (!ctx) throw new Error("useMastery must be used inside AppProvider");
+  return ctx;
+}
+
+export function useMasteryActions(): MasteryActionsContextValue {
+  const ctx = use(MasteryActionsContext);
+  if (!ctx) throw new Error("useMasteryActions must be used inside AppProvider");
+  return ctx;
+}
+
+export function usePwa(): PwaController {
+  const ctx = use(PwaContext);
+  if (!ctx) throw new Error("usePwa must be used inside AppProvider");
   return ctx;
 }

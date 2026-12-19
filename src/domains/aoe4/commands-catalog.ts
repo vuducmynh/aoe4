@@ -750,6 +750,7 @@ export function isSystemNoiseCommand(command: string, rkpGroup?: string): boolea
 export function getCommandMeta(command: string, rkpGroup?: string): HotkeyCommandMeta {
   const known = COMMANDS_CATALOG[command];
   if (known) return known;
+  void rkpGroup;
 
   const prettyEn = command
     .replace(/^pick_all_/, "Select all ")
@@ -758,8 +759,7 @@ export function getCommandMeta(command: string, rkpGroup?: string): HotkeyComman
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
-  const category: TacticalCategoryId =
-    rkpGroup && SYSTEM_NOISE_GROUPS.has(rkpGroup) ? "utility-excluded" : "utility-excluded";
+  const category: TacticalCategoryId = "utility-excluded";
 
   return {
     command,

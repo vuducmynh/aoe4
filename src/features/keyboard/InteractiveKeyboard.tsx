@@ -1,7 +1,9 @@
 "use client";
 
+import { memo, useCallback, useMemo } from "react";
 import type { StickyModifierState } from "@/domains/practice";
 import type { NormalizedKeyCombo } from "@/domains/rkp";
+import { useIsKeyPressed } from "@/features/practice-shared/pressed-keys-store";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { cn } from "@/shared/utils/cn";
 import {
@@ -9,82 +11,169 @@ import {
   NAV_CLUSTER_ROWS,
   ZONE_LEGEND,
   type KeyboardKeySpec,
-  type ValdemarKeyZone,
 } from "./keyboard-layout";
+import { KeycapButton, KeycapOverlays } from "./KeycapButton";
+import {
+  expandTargetSets,
+  isModifierLatched,
+  resolveKeycapStateClasses,
+  ZONE_IDLE_STYLES,
+} from "./keycap-styles";
+
+export { expandTargetSets, isModifierLatched, ZONE_IDLE_STYLES };
 
 export interface KeyboardHighlightConfig {
-  targetCombos?: NormalizedKeyCombo[];
-  pressedCodes?: Set<string>;
-  correctCodes?: Set<string>;
-  wrongCodes?: Set<string>;
-  stepBadges?: Record<string, number[]>;
+  targetCombos?: readonly NormalizedKeyCombo[];
+  correctCodes?: ReadonlySet<string>;
+  wrongCodes?: ReadonlySet<string>;
+  stepBadges?: Readonly<Record<string, readonly number[]>>;
   showZoneColors?: boolean;
   showValdemarHints?: boolean;
   dimTargetHint?: boolean;
   hideTargetHint?: boolean;
   onKeyClick?: (code: string, isMouse?: boolean, mouseButton?: number) => void;
-  customHints?: Record<string, string>;
+  customHints?: Readonly<Record<string, string>>;
   compact?: boolean;
   latchedModifiers?: StickyModifierState;
   surfaceMode?: "tkl-desktop" | "tkl-fluid";
 }
 
-export const ZONE_IDLE_STYLES: Record<ValdemarKeyZone, string> = {
-  "left-army":
-    "border-sky-500/35 bg-sky-500/[0.09] text-sky-900 dark:text-sky-100",
-  "center-tc":
-    "border-amber-400/65 bg-amber-500/[0.15] text-amber-900 dark:text-amber-100",
-  "right-prod":
-    "border-orange-500/35 bg-orange-500/[0.09] text-orange-900 dark:text-orange-100",
-  "top-fkeys":
-    "border-violet-500/35 bg-violet-500/[0.09] text-violet-900 dark:text-violet-100",
-  "left-ctrl":
-    "border-emerald-500/35 bg-emerald-500/[0.09] text-emerald-900 dark:text-emerald-100",
-  "thumb-utility":
-    "border-rose-500/35 bg-rose-500/[0.09] text-rose-900 dark:text-rose-100",
-  "grid-core":
-    "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)]",
-  neutral:
-    "border-[var(--border)]/70 bg-[var(--surface)]/90 text-[var(--muted)]",
-};
+type MouseCode = "MouseX2" | "MouseX1" | "MouseMiddle";
 
-export function expandTargetSets(
-  targetCombos: NormalizedKeyCombo[] | undefined
-) {
-  const mainTarget = new Set<string>();
-  const modTarget = new Set<string>();
-  const doubleTapTarget = new Set<string>();
-
-  for (const combo of targetCombos ?? []) {
-    mainTarget.add(combo.code);
-    if (combo.ctrl) modTarget.add("ControlLeft");
-    if (combo.shift) modTarget.add("ShiftLeft");
-    if (combo.alt) modTarget.add("AltLeft");
-    if (combo.doubleTap) doubleTapTarget.add(combo.code);
-  }
-  return { mainTarget, modTarget, doubleTapTarget };
+interface MouseKeyButtonProps {
+  code: MouseCode;
+  mouseButton: number;
+  label: string;
+  subHint?: string;
+  tooltip?: string;
+  idleClass: string;
+  layout: "sculpted-side" | "sculpted-wheel" | "compact-strip";
+  isCorrect: boolean;
+  isWrong: boolean;
+  isTarget: boolean;
+  isDoubleTap: boolean;
+  dimTargetHint: boolean;
+  showValdemarHints: boolean;
+  badges?: readonly number[];
+  onKeyClick?: (code: string, isMouse?: boolean, mouseButton?: number) => void;
 }
 
-export function isModifierLatched(
-  code: string,
-  latchedModifiers?: StickyModifierState
-): boolean {
-  if (!latchedModifiers) return false;
-  if (code === "ControlLeft" || code === "ControlRight") {
-    return latchedModifiers.ctrl;
-  }
-  if (code === "ShiftLeft" || code === "ShiftRight") {
-    return latchedModifiers.shift;
-  }
-  if (code === "AltLeft" || code === "AltRight") {
-    return latchedModifiers.alt;
-  }
-  return false;
-}
+const MouseKeyButton = memo(function MouseKeyButton({
+  code,
+  mouseButton,
+  label,
+  subHint,
+  tooltip,
+  idleClass,
+  layout,
+  isCorrect,
+  isWrong,
+  isTarget,
+  isDoubleTap,
+  dimTargetHint,
+  showValdemarHints,
+  badges,
+  onKeyClick,
+}: MouseKeyButtonProps) {
+  const isPressed = useIsKeyPressed(code);
+  const handleClick = useCallback(() => {
+    onKeyClick?.(code, true, mouseButton);
+  }, [code, mouseButton, onKeyClick]);
 
-export function InteractiveKeyboard({
+  const stateClass = resolveKeycapStateClasses({
+    showZoneColors: false,
+    isWrong,
+    isMainTarget: isTarget,
+    isLatched: false,
+    isModTarget: false,
+    isCorrect,
+    isPressed,
+    dimTargetHint,
+    idleOverrideClass: idleClass,
+  });
+
+  const button =
+    layout === "sculpted-wheel" ? (
+      <button
+        type="button"
+        aria-label={tooltip ?? label}
+        data-pressed={isPressed ? "true" : "false"}
+        onClick={handleClick}
+        className={cn(
+          "relative mx-auto my-1 h-8 w-3 rounded-full border transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          stateClass
+        )}
+      >
+        <KeycapOverlays
+          badges={badges}
+          isDoubleTap={isDoubleTap}
+          isLatched={false}
+          isWrong={isWrong}
+          isCorrect={isCorrect}
+        />
+      </button>
+    ) : layout === "sculpted-side" ? (
+      <button
+        type="button"
+        data-pressed={isPressed ? "true" : "false"}
+        onClick={handleClick}
+        className={cn(
+          "aoe-keycap relative flex w-full flex-col items-center justify-center rounded-md border px-1 py-1.5 font-mono text-[10px] font-bold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          stateClass
+        )}
+      >
+        <KeycapOverlays
+          badges={badges}
+          isDoubleTap={isDoubleTap}
+          isLatched={false}
+          isWrong={isWrong}
+          isCorrect={isCorrect}
+        />
+        <span>{label}</span>
+        {showValdemarHints && subHint && (
+          <span
+            className={cn(
+              "text-[8px] font-medium",
+              isTarget && !dimTargetHint
+                ? "text-slate-900/90"
+                : isWrong || isCorrect
+                  ? "text-white/90"
+                  : "opacity-80"
+            )}
+          >
+            {subHint}
+          </span>
+        )}
+      </button>
+    ) : (
+      <button
+        type="button"
+        data-pressed={isPressed ? "true" : "false"}
+        onClick={handleClick}
+        className={cn(
+          "aoe-keycap touch-key relative min-h-[36px] rounded-lg border px-3 py-1 font-mono text-xs font-bold cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          stateClass
+        )}
+      >
+        <KeycapOverlays
+          badges={badges}
+          isDoubleTap={isDoubleTap}
+          isLatched={false}
+          isWrong={isWrong}
+          isCorrect={isCorrect}
+        />
+        {label}
+      </button>
+    );
+
+  if (tooltip && layout !== "compact-strip") {
+    return <AppTooltip content={tooltip}>{button}</AppTooltip>;
+  }
+  return button;
+});
+
+export const InteractiveKeyboard = memo(function InteractiveKeyboard({
   targetCombos,
-  pressedCodes,
   correctCodes,
   wrongCodes,
   stepBadges,
@@ -98,8 +187,9 @@ export function InteractiveKeyboard({
   latchedModifiers,
   surfaceMode = "tkl-desktop",
 }: KeyboardHighlightConfig) {
-  const { mainTarget, modTarget, doubleTapTarget } = expandTargetSets(
-    hideTargetHint ? undefined : targetCombos
+  const { mainTarget, modTarget, doubleTapTarget } = useMemo(
+    () => expandTargetSets(hideTargetHint ? undefined : targetCombos),
+    [hideTargetHint, targetCombos]
   );
 
   const mouseNeedsHighlight =
@@ -122,9 +212,8 @@ export function InteractiveKeyboard({
     ? "h-8 @[680px]:h-9 @[860px]:h-10 lg:h-10"
     : "h-9 @[680px]:h-10 @[860px]:h-11 lg:h-12";
 
-  const renderKey = (spec: KeyboardKeySpec, isNavKey = false) => {
+  const renderSpec = (spec: KeyboardKeySpec, isNavKey: boolean) => {
     const widthU = spec.width ?? 1;
-
     if (spec.isSpacer) {
       return (
         <div
@@ -136,179 +225,47 @@ export function InteractiveKeyboard({
       );
     }
 
-    const isPressed = Boolean(pressedCodes?.has(spec.code));
-    const isCorrect = Boolean(correctCodes?.has(spec.code));
-    const isWrong = Boolean(wrongCodes?.has(spec.code));
-    const isLatched = isModifierLatched(spec.code, latchedModifiers);
-    const isMainTarget = mainTarget.has(spec.code);
-    const isModTarget = modTarget.has(spec.code);
-    const isDoubleTap = doubleTapTarget.has(spec.code);
-    const badges = stepBadges?.[spec.code];
-    const hint = customHints?.[spec.code] ?? spec.valdemarHint;
-
-    const baseZone = showZoneColors
-      ? ZONE_IDLE_STYLES[spec.zone ?? "neutral"]
-      : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)]";
-
-    let stateClasses = baseZone;
-    if (isCorrect) {
-      stateClasses =
-        "border-emerald-400 bg-emerald-500 text-white shadow-[0_0_18px_rgba(16,185,129,0.55)] z-10";
-    } else if (isWrong) {
-      stateClasses =
-        "border-rose-400 bg-rose-500 text-white animate-shake shadow-[0_0_16px_rgba(244,63,94,0.55)] z-10";
-    } else if (isLatched) {
-      stateClasses =
-        "border-cyan-400 bg-cyan-500/25 text-cyan-950 dark:text-cyan-50 ring-2 ring-cyan-400/85 shadow-[0_0_14px_rgba(34,211,238,0.45)] z-10";
-    } else if (isMainTarget) {
-      stateClasses = dimTargetHint
-        ? "border-amber-400/55 bg-amber-500/20 text-amber-700 dark:text-amber-200 z-10"
-        : "border-amber-300 bg-gradient-to-b from-amber-400 to-amber-500 text-slate-950 font-bold aoe-keycap-target z-10";
-    } else if (isModTarget) {
-      stateClasses = dimTargetHint
-        ? "border-amber-400/40 bg-amber-500/15 text-amber-700 dark:text-amber-200 z-10"
-        : "border-amber-300/90 bg-amber-500/30 text-amber-950 dark:text-amber-100 ring-1 ring-amber-400/70 z-10";
-    } else if (isPressed) {
-      stateClasses =
-        "border-sky-400 bg-sky-500/30 text-[var(--foreground)] ring-1 ring-sky-400/60";
-    }
-
     return (
-      <button
+      <KeycapButton
         key={spec.code}
-        type="button"
-        data-pressed={isPressed ? "true" : "false"}
-        aria-pressed={isLatched || undefined}
-        onClick={() => onKeyClick?.(spec.code, false)}
-        style={{ flexGrow: widthU, flexBasis: 0 }}
-        title={hint ? `${spec.label} — ${hint}` : spec.label}
-        className={cn(
-          "aoe-keycap relative flex min-w-0 flex-col items-center justify-center rounded-md @[680px]:rounded-lg border px-0.5 select-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400",
-          keyHeightClass,
-          stateClasses
-        )}
-      >
-        {badges && badges.length > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 flex items-center gap-0.5">
-            {badges.map((stepNum) => (
-              <span
-                key={stepNum}
-                className="flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-950 px-1 font-mono text-[9px] font-bold text-amber-300 ring-1 ring-amber-400 shadow"
-              >
-                {stepNum}
-              </span>
-            ))}
-          </span>
-        )}
-
-        {isDoubleTap && !isWrong && (
-          <span className="absolute -top-1.5 -left-1 rounded-full bg-sky-500 px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white shadow">
-            ×2
-          </span>
-        )}
-
-        {isLatched && !isWrong && !isCorrect && (
-          <span
-            className={cn(
-              "pointer-events-none absolute -top-1.5 inline-flex items-center gap-0.5 rounded-full bg-cyan-400 px-1 py-0.5 font-mono text-[7px] @[680px]:text-[8px] font-extrabold leading-none text-slate-950 shadow ring-1 ring-cyan-100/80",
-              badges && badges.length > 0 ? "-left-1" : "right-0.5"
-            )}
-          >
-            <span className="h-1 w-1 rounded-full bg-slate-950" />
-            GIỮ
-          </span>
-        )}
-
-        <span
-          className={cn(
-            "max-w-full truncate font-mono font-semibold leading-none tracking-tight",
-            isNavKey
-              ? "text-[8px] @[680px]:text-[9px] @[860px]:text-[10px] lg:text-[10px]"
-              : compact
-                ? "text-[9px] @[680px]:text-[10px] @[860px]:text-[11px] lg:text-[11px]"
-                : "text-[9px] @[680px]:text-[10px] @[860px]:text-xs lg:text-xs"
-          )}
-        >
-          {spec.label}
-        </span>
-
-        {showValdemarHints && hint && (
-          <span
-            className={cn(
-              "hidden @[520px]:block mt-0.5 max-w-full truncate px-0.5 text-[7px] @[680px]:text-[8px] leading-tight font-medium",
-              isMainTarget && !dimTargetHint && !isLatched
-                ? "text-slate-900/90"
-                : isCorrect || isWrong
-                  ? "text-white/90"
-                  : "opacity-75"
-            )}
-          >
-            {hint}
-          </span>
-        )}
-      </button>
+        code={spec.code}
+        label={spec.label}
+        hint={customHints?.[spec.code] ?? spec.valdemarHint}
+        zone={spec.zone}
+        widthU={widthU}
+        variant="tkl"
+        isNavKey={isNavKey}
+        compact={compact}
+        keyHeightClass={keyHeightClass}
+        isCorrect={Boolean(correctCodes?.has(spec.code))}
+        isWrong={Boolean(wrongCodes?.has(spec.code))}
+        isLatched={isModifierLatched(spec.code, latchedModifiers)}
+        isMainTarget={mainTarget.has(spec.code)}
+        isModTarget={modTarget.has(spec.code)}
+        isDoubleTap={doubleTapTarget.has(spec.code)}
+        badges={stepBadges?.[spec.code]}
+        dimTargetHint={dimTargetHint}
+        showZoneColors={showZoneColors}
+        showValdemarHints={showValdemarHints}
+        onKeyClick={onKeyClick}
+      />
     );
   };
 
-  const renderCompactMouseButton = (
-    code: "MouseX2" | "MouseX1" | "MouseMiddle",
-    mouseButton: number,
-    label: string,
-    idleClass: string
-  ) => {
-    const isCorrect = Boolean(correctCodes?.has(code));
-    const isWrong = Boolean(wrongCodes?.has(code));
-    const isTarget = mainTarget.has(code);
-    const isDoubleTap = doubleTapTarget.has(code);
-    const badges = stepBadges?.[code];
-
-    return (
-      <button
-        key={code}
-        type="button"
-        onClick={() => onKeyClick?.(code, true, mouseButton)}
-        className={cn(
-          "aoe-keycap relative min-h-[36px] rounded-lg border px-3 py-1 font-mono text-xs font-bold cursor-pointer",
-          isCorrect
-            ? "border-emerald-400 bg-emerald-500 text-white shadow-[0_0_16px_rgba(16,185,129,0.5)]"
-            : isWrong
-              ? "border-rose-400 bg-rose-500 text-white animate-shake"
-              : isTarget
-                ? dimTargetHint
-                  ? "border-amber-400/60 bg-amber-500/20 text-amber-700 dark:text-amber-200"
-                  : "border-amber-300 bg-amber-400 text-slate-950 aoe-keycap-target"
-                : idleClass
-        )}
-      >
-        {badges && badges.length > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 flex items-center gap-0.5">
-            {badges.map((stepNum) => (
-              <span
-                key={stepNum}
-                className="flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-950 px-1 font-mono text-[9px] font-bold text-amber-300 ring-1 ring-amber-400 shadow"
-              >
-                {stepNum}
-              </span>
-            ))}
-          </span>
-        )}
-        {isDoubleTap && !isWrong && (
-          <span className="absolute -top-1.5 -left-1 rounded-full bg-sky-500 px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white shadow">
-            ×2
-          </span>
-        )}
-        {label}
-      </button>
-    );
-  };
+  const isDesktopSurface = surfaceMode === "tkl-desktop";
+  const showCompactMiddle =
+    mainTarget.has("MouseMiddle") ||
+    Boolean(correctCodes?.has("MouseMiddle")) ||
+    Boolean(wrongCodes?.has("MouseMiddle")) ||
+    Boolean(stepBadges?.MouseMiddle);
 
   return (
     <div
       data-surface={surfaceMode}
-      className="w-full rounded-2xl border border-[var(--border)]/80 bg-[var(--surface)]/80 p-2.5 sm:p-3.5 backdrop-blur-md"
+      className="w-full rounded-2xl border border-border/80 bg-surface/80 p-2.5 backdrop-blur-md sm:p-3.5"
     >
       {showZoneColors && (
-        <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--muted)]">
+        <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
           {ZONE_LEGEND.map((item) => (
             <span key={item.zone} className="inline-flex items-center gap-1.5">
               <span className={cn("h-2 w-2 rounded-full", item.dotClass)} />
@@ -320,7 +277,7 @@ export function InteractiveKeyboard({
 
       {/* Responsive Fluid TKL Layout (Main 15u + Horizontal 3.1u Nav Block) + Gaming Mouse */}
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-stretch">
-        <div className="@container flex w-full min-w-0 items-stretch gap-1.5 rounded-xl border border-[var(--border)]/70 bg-[var(--background)]/65 p-1.5 sm:gap-2 sm:p-2 lg:flex-1 lg:gap-3 lg:p-2.5">
+        <div className="@container flex w-full min-w-0 items-stretch gap-1.5 rounded-xl border border-border/70 bg-background/65 p-1.5 sm:gap-2 sm:p-2 lg:flex-1 lg:gap-3 lg:p-2.5">
           {/* Main ANSI Alpha + Function Block (15u) */}
           <div className="flex min-w-0 flex-[15] flex-col gap-1 @[680px]:gap-1.5">
             {MAIN_KEYBOARD_ROWS.map((row, rowIdx) => (
@@ -331,7 +288,7 @@ export function InteractiveKeyboard({
                   rowIdx === 0 && "mb-1 @[680px]:mb-1.5"
                 )}
               >
-                {row.map((k) => renderKey(k, false))}
+                {row.map((k) => renderSpec(k, false))}
               </div>
             ))}
           </div>
@@ -346,118 +303,136 @@ export function InteractiveKeyboard({
                   rowIdx === 0 && "mb-1 @[680px]:mb-1.5"
                 )}
               >
-                {row.map((k) => renderKey(k, true))}
+                {row.map((k) => renderSpec(k, true))}
               </div>
             ))}
           </div>
         </div>
 
-        {/* Sculpted Tactical Gaming Mouse */}
+        {/* Sculpted Tactical Gaming Mouse (conditionally mounted by surfaceMode) */}
         <div
           className={cn(
             "flex shrink-0 items-center justify-center gap-2 rounded-xl border p-2 transition-colors lg:w-[94px] lg:flex-col",
             mouseNeedsHighlight
               ? "border-amber-400/70 bg-amber-500/[0.08]"
-              : "border-[var(--border)]/70 bg-[var(--background)]/65"
+              : "border-border/70 bg-background/65"
           )}
         >
-          {/* Desktop sculpted mouse */}
-          <div className="hidden lg:flex relative h-44 w-[74px] flex-col rounded-[32px] border-2 border-[var(--border)] bg-[var(--surface-secondary)] p-1.5 shadow-inner">
-            <div className="grid h-12 grid-cols-3 gap-1">
-              <div className="rounded-tl-[24px] rounded-bl-sm border border-[var(--border)] bg-[var(--surface)]/80" />
-              <AppTooltip content="Chuột giữa (Lia góc máy)">
-                <button
-                  type="button"
-                  onClick={() => onKeyClick?.("MouseMiddle", true, 1)}
-                  className={cn(
-                    "mx-auto my-1 h-8 w-3 rounded-full border transition-all cursor-pointer",
-                    mainTarget.has("MouseMiddle")
-                      ? "border-amber-300 bg-amber-400 aoe-keycap-target"
-                      : "border-[var(--border)] bg-[var(--surface-tertiary)]"
-                  )}
+          {isDesktopSurface ? (
+            <div className="relative flex h-44 w-[74px] flex-col rounded-[32px] border-2 border-border bg-surface-secondary p-1.5 shadow-inner">
+              <div className="grid h-12 grid-cols-3 gap-1">
+                <div className="rounded-tl-[24px] rounded-bl-sm border border-border bg-surface/80" />
+                <MouseKeyButton
+                  code="MouseMiddle"
+                  mouseButton={1}
+                  label="M3"
+                  tooltip="Chuột giữa (Lia góc máy)"
+                  idleClass="border-border bg-surface-tertiary"
+                  layout="sculpted-wheel"
+                  isCorrect={Boolean(correctCodes?.has("MouseMiddle"))}
+                  isWrong={Boolean(wrongCodes?.has("MouseMiddle"))}
+                  isTarget={mainTarget.has("MouseMiddle")}
+                  isDoubleTap={doubleTapTarget.has("MouseMiddle")}
+                  dimTargetHint={dimTargetHint}
+                  showValdemarHints={showValdemarHints}
+                  badges={stepBadges?.MouseMiddle}
+                  onKeyClick={onKeyClick}
                 />
-              </AppTooltip>
-              <div className="rounded-tr-[24px] rounded-br-sm border border-[var(--border)] bg-[var(--surface)]/80" />
+                <div className="rounded-tr-[24px] rounded-br-sm border border-border bg-surface/80" />
+              </div>
+
+              <div className="mt-3 -ml-2.5 flex w-[60px] flex-col gap-1.5">
+                <MouseKeyButton
+                  code="MouseX2"
+                  mouseButton={4}
+                  label="M5"
+                  subHint="Do thám"
+                  tooltip="Mouse 5 (Nút hông trên — Chọn Lính do thám)"
+                  idleClass="border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
+                  layout="sculpted-side"
+                  isCorrect={Boolean(correctCodes?.has("MouseX2"))}
+                  isWrong={Boolean(wrongCodes?.has("MouseX2"))}
+                  isTarget={mainTarget.has("MouseX2")}
+                  isDoubleTap={doubleTapTarget.has("MouseX2")}
+                  dimTargetHint={dimTargetHint}
+                  showValdemarHints={showValdemarHints}
+                  badges={stepBadges?.MouseX2}
+                  onKeyClick={onKeyClick}
+                />
+
+                <MouseKeyButton
+                  code="MouseX1"
+                  mouseButton={3}
+                  label="M4"
+                  subHint="Định tâm"
+                  tooltip="Mouse 4 (Nút hông dưới — Định tâm đơn vị)"
+                  idleClass="border-border bg-surface text-muted"
+                  layout="sculpted-side"
+                  isCorrect={Boolean(correctCodes?.has("MouseX1"))}
+                  isWrong={Boolean(wrongCodes?.has("MouseX1"))}
+                  isTarget={mainTarget.has("MouseX1")}
+                  isDoubleTap={doubleTapTarget.has("MouseX1")}
+                  dimTargetHint={dimTargetHint}
+                  showValdemarHints={showValdemarHints}
+                  badges={stepBadges?.MouseX1}
+                  onKeyClick={onKeyClick}
+                />
+              </div>
             </div>
-
-            <div className="mt-3 -ml-2.5 flex w-[60px] flex-col gap-1.5">
-              <AppTooltip content="Mouse 5 (Nút hông trên — Chọn Lính do thám)">
-                <button
-                  type="button"
-                  onClick={() => onKeyClick?.("MouseX2", true, 4)}
-                  className={cn(
-                    "aoe-keycap flex w-full flex-col items-center justify-center rounded-md border px-1 py-1.5 font-mono text-[10px] font-bold cursor-pointer",
-                    correctCodes?.has("MouseX2")
-                      ? "border-emerald-400 bg-emerald-500 text-white"
-                      : wrongCodes?.has("MouseX2")
-                        ? "border-rose-400 bg-rose-500 text-white animate-shake"
-                        : mainTarget.has("MouseX2")
-                          ? dimTargetHint
-                            ? "border-amber-400/60 bg-amber-500/20 text-amber-300"
-                            : "border-amber-300 bg-amber-400 text-slate-950 aoe-keycap-target"
-                          : "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
-                  )}
-                >
-                  <span>M5</span>
-                  {showValdemarHints && (
-                    <span className="text-[8px] font-medium opacity-85">Do thám</span>
-                  )}
-                </button>
-              </AppTooltip>
-
-              <AppTooltip content="Mouse 4 (Nút hông dưới — Định tâm đơn vị)">
-                <button
-                  type="button"
-                  onClick={() => onKeyClick?.("MouseX1", true, 3)}
-                  className={cn(
-                    "aoe-keycap flex w-full flex-col items-center justify-center rounded-md border px-1 py-1.5 font-mono text-[10px] font-bold cursor-pointer",
-                    correctCodes?.has("MouseX1")
-                      ? "border-emerald-400 bg-emerald-500 text-white"
-                      : wrongCodes?.has("MouseX1")
-                        ? "border-rose-400 bg-rose-500 text-white animate-shake"
-                        : mainTarget.has("MouseX1")
-                          ? dimTargetHint
-                            ? "border-amber-400/60 bg-amber-500/20 text-amber-300"
-                            : "border-amber-300 bg-amber-400 text-slate-950 aoe-keycap-target"
-                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]"
-                  )}
-                >
-                  <span>M4</span>
-                  {showValdemarHints && (
-                    <span className="text-[8px] font-medium opacity-75">Định tâm</span>
-                  )}
-                </button>
-              </AppTooltip>
-            </div>
-          </div>
-
-          {/* Mobile / Tablet compact mouse strip */}
-          <div className="flex w-full flex-wrap items-center justify-center gap-2 lg:hidden">
-            <span className="text-[11px] font-semibold text-[var(--muted)]">Chuột:</span>
-            {renderCompactMouseButton(
-              "MouseX2",
-              4,
-              "M5 (Do thám)",
-              "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-            )}
-            {renderCompactMouseButton(
-              "MouseX1",
-              3,
-              "M4",
-              "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]"
-            )}
-            {(mainTarget.has("MouseMiddle") ||
-              correctCodes?.has("MouseMiddle") ||
-              wrongCodes?.has("MouseMiddle")) &&
-              renderCompactMouseButton(
-                "MouseMiddle",
-                1,
-                "M3",
-                "border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]"
+          ) : (
+            <div className="flex w-full flex-wrap items-center justify-center gap-2">
+              <span className="text-[11px] font-semibold text-muted">Chuột:</span>
+              <MouseKeyButton
+                code="MouseX2"
+                mouseButton={4}
+                label="M5 (Do thám)"
+                idleClass="border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                layout="compact-strip"
+                isCorrect={Boolean(correctCodes?.has("MouseX2"))}
+                isWrong={Boolean(wrongCodes?.has("MouseX2"))}
+                isTarget={mainTarget.has("MouseX2")}
+                isDoubleTap={doubleTapTarget.has("MouseX2")}
+                dimTargetHint={dimTargetHint}
+                showValdemarHints={showValdemarHints}
+                badges={stepBadges?.MouseX2}
+                onKeyClick={onKeyClick}
+              />
+              <MouseKeyButton
+                code="MouseX1"
+                mouseButton={3}
+                label="M4"
+                idleClass="border-border bg-surface text-muted"
+                layout="compact-strip"
+                isCorrect={Boolean(correctCodes?.has("MouseX1"))}
+                isWrong={Boolean(wrongCodes?.has("MouseX1"))}
+                isTarget={mainTarget.has("MouseX1")}
+                isDoubleTap={doubleTapTarget.has("MouseX1")}
+                dimTargetHint={dimTargetHint}
+                showValdemarHints={showValdemarHints}
+                badges={stepBadges?.MouseX1}
+                onKeyClick={onKeyClick}
+              />
+              {showCompactMiddle && (
+                <MouseKeyButton
+                  code="MouseMiddle"
+                  mouseButton={1}
+                  label="M3"
+                  idleClass="border-border bg-surface text-muted"
+                  layout="compact-strip"
+                  isCorrect={Boolean(correctCodes?.has("MouseMiddle"))}
+                  isWrong={Boolean(wrongCodes?.has("MouseMiddle"))}
+                  isTarget={mainTarget.has("MouseMiddle")}
+                  isDoubleTap={doubleTapTarget.has("MouseMiddle")}
+                  dimTargetHint={dimTargetHint}
+                  showValdemarHints={showValdemarHints}
+                  badges={stepBadges?.MouseMiddle}
+                  onKeyClick={onKeyClick}
+                />
               )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
-}
+});

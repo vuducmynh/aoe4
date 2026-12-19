@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Popover } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
+import { SearchInput } from "@/shared/ui/SearchInput";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
 import { cn } from "@/shared/utils/cn";
 
@@ -40,6 +41,8 @@ export function PillSelect({
 }: PillSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const active = useMemo(
     () => options.find((o) => o.id === value) ?? options[0],
@@ -55,95 +58,172 @@ export function PillSelect({
     ]);
   }, [options, query, searchable]);
 
-  return (
-    <Popover isOpen={open} onOpenChange={(next) => {
+  const safeHighlightedIdx =
+    filtered.length > 0 ? Math.min(highlightedIdx, filtered.length - 1) : 0;
+
+  const scrollOptionIntoView = useCallback((idx: number) => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-opt-idx="${idx}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, []);
+
+  const commitSelection = useCallback(
+    (id: string) => {
+      onChange(id);
+      setOpen(false);
+      setQuery("");
+      setHighlightedIdx(0);
+    },
+    [onChange]
+  );
+
+  const handleListKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLElement>) => {
+      if (filtered.length === 0) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next = (safeHighlightedIdx + 1) % filtered.length;
+        setHighlightedIdx(next);
+        scrollOptionIntoView(next);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = (safeHighlightedIdx - 1 + filtered.length) % filtered.length;
+        setHighlightedIdx(next);
+        scrollOptionIntoView(next);
+      } else if (e.key === "Enter") {
+        const picked = filtered[safeHighlightedIdx];
+        if (picked) {
+          e.preventDefault();
+          commitSelection(picked.id);
+        }
+      }
+    },
+    [commitSelection, filtered, safeHighlightedIdx, scrollOptionIntoView]
+  );
+
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
       setOpen(next);
-      if (!next) setQuery("");
-    }}>
-      <Popover.Trigger>
-        <button
-          type="button"
-          aria-label={ariaLabel}
+      if (next) {
+        const currentIdx = Math.max(
+          0,
+          options.findIndex((o) => o.id === value)
+        );
+        setHighlightedIdx(currentIdx);
+      } else {
+        setQuery("");
+        setHighlightedIdx(0);
+      }
+    },
+    [options, value]
+  );
+
+  return (
+    <Popover isOpen={open} onOpenChange={handleOpenChange}>
+      <Popover.Trigger<"button">
+        render={(domProps) => {
+          const { role: _role, className: triggerClass, ...btnProps } = domProps;
+          void _role;
+          return (
+            <button
+              {...btnProps}
+              type="button"
+              aria-label={ariaLabel}
+              aria-expanded={open}
+              aria-haspopup="listbox"
+              className={cn(
+                triggerClass,
+                "touch-key inline-flex h-8 max-w-full items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                highlight
+                  ? "border-amber-400/50 bg-amber-500/10 text-foreground hover:bg-amber-500/15"
+                  : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50",
+                className
+              )}
+            />
+          );
+        }}
+      >
+        {active?.icon && (
+          <AoeIcon src={active.icon} alt={active.label} size={16} rounded="sm" />
+        )}
+        <span className="truncate">{active?.label}</span>
+        {active?.badge && (
+          <span className="font-mono text-[10px] text-muted">{active.badge}</span>
+        )}
+        <svg
+          width="11"
+          height="11"
+          viewBox="0 0 12 12"
+          fill="none"
+          aria-hidden
           className={cn(
-            "inline-flex h-8 max-w-full items-center gap-2 rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer select-none",
-            highlight
-              ? "border-amber-400/50 bg-amber-500/10 text-[var(--foreground)] hover:bg-amber-500/15"
-              : "border-[var(--border)] bg-[var(--surface-secondary)]/80 text-[var(--foreground)] hover:border-amber-400/50",
-            className
+            "shrink-0 text-muted transition-transform",
+            open && "rotate-180"
           )}
         >
-          {active?.icon && (
-            <AoeIcon src={active.icon} alt={active.label} size={16} rounded="sm" />
-          )}
-          <span className="truncate">{active?.label}</span>
-          {active?.badge && (
-            <span className="font-mono text-[10px] text-[var(--muted)]">
-              {active.badge}
-            </span>
-          )}
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 12 12"
-            fill="none"
-            aria-hidden
-            className={cn(
-              "shrink-0 text-[var(--muted)] transition-transform",
-              open && "rotate-180"
-            )}
-          >
-            <path
-              d="M2.5 4.5L6 8L9.5 4.5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
+          <path
+            d="M2.5 4.5L6 8L9.5 4.5"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </Popover.Trigger>
 
       <Popover.Content
         placement="bottom start"
         offset={6}
-        className="z-50 w-72 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1.5 shadow-2xl"
+        className="z-70 w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border bg-overlay p-1.5 shadow-2xl"
       >
         <Popover.Dialog className="outline-none">
-          {searchable && (
+          <div onKeyDown={handleListKeyDown}>
+            {searchable && (
             <div className="mb-1.5 px-1 pt-0.5">
-              <input
-                type="text"
+              <SearchInput
                 autoFocus
+                surface="background"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onValueChange={(next) => {
+                  setQuery(next);
+                  setHighlightedIdx(0);
+                }}
                 placeholder={searchPlaceholder}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none"
+                aria-label={searchPlaceholder}
+                className="px-2.5 py-1.5"
               />
             </div>
           )}
 
-          <div className="max-h-64 space-y-0.5 overflow-y-auto">
+          <div
+            ref={listRef}
+            role="listbox"
+            aria-label={ariaLabel}
+            className="max-h-64 space-y-0.5 overflow-y-auto"
+          >
             {filtered.length === 0 ? (
-              <div className="py-5 text-center text-xs text-[var(--muted)]">
+              <div className="py-5 text-center text-xs text-muted">
                 Không tìm thấy
               </div>
             ) : (
-              filtered.map((opt) => {
+              filtered.map((opt, idx) => {
                 const selected = opt.id === value;
+                const highlighted = idx === safeHighlightedIdx;
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => {
-                      onChange(opt.id);
-                      setOpen(false);
-                      setQuery("");
-                    }}
+                    role="option"
+                    aria-selected={selected}
+                    data-opt-idx={idx}
+                    onMouseEnter={() => setHighlightedIdx(idx)}
+                    onClick={() => commitSelection(opt.id)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer",
+                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                       selected
-                        ? "bg-amber-500/15 font-bold text-amber-600 dark:text-amber-300"
-                        : "text-[var(--foreground)] hover:bg-[var(--surface-secondary)]"
+                        ? "bg-amber-500/15 font-bold text-amber-700 dark:text-amber-300"
+                        : highlighted
+                          ? "bg-surface-secondary text-foreground"
+                          : "text-foreground hover:bg-surface-secondary"
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-2">
@@ -153,7 +233,7 @@ export function PillSelect({
                       <div className="min-w-0">
                         <div className="truncate">{opt.label}</div>
                         {opt.subLabel && (
-                          <div className="truncate text-[10px] font-normal text-[var(--muted)]">
+                          <div className="truncate text-[10px] font-normal text-muted">
                             {opt.subLabel}
                           </div>
                         )}
@@ -162,7 +242,7 @@ export function PillSelect({
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       {opt.badge && (
-                        <span className="font-mono text-[10px] text-[var(--muted)]">
+                        <span className="font-mono text-[10px] text-muted">
                           {opt.badge}
                         </span>
                       )}
@@ -178,6 +258,7 @@ export function PillSelect({
                 );
               })
             )}
+          </div>
           </div>
         </Popover.Dialog>
       </Popover.Content>

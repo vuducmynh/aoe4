@@ -6,12 +6,18 @@ import type { NormalizedKeyCombo } from "@/domains/rkp";
  */
 export function isUiOverlayOrInputActive(target: EventTarget | null): boolean {
   if (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
+    target &&
+    typeof HTMLElement !== "undefined" &&
+    target instanceof HTMLElement
   ) {
-    return true;
+    if (
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      target.isContentEditable
+    ) {
+      return true;
+    }
   }
   if (typeof document !== "undefined") {
     // Pause practice capture whenever QuickSearch, ProfileDrawer, or PillSelect popover is open
@@ -34,6 +40,9 @@ export function shouldIgnorePracticeKeyEvent(
 ): boolean {
   if (isUiOverlayOrInputActive(e.target)) return true;
 
+  // Ignore empty or unidentified codes from mobile IMEs / virtual keyboards
+  if (!e.code || e.code === "Unidentified") return true;
+
   // Windows / macOS Cmd key is never an AOE4 game hotkey (allow Win+Shift+S, Cmd+K, etc.)
   if (e.metaKey) return true;
 
@@ -43,7 +52,9 @@ export function shouldIgnorePracticeKeyEvent(
     !e.shiftKey &&
     !e.altKey &&
     e.code === "KeyK" &&
-    !expectedCombos.some((c) => !c.isMouse && c.ctrl && !c.shift && c.code === "KeyK")
+    !expectedCombos.some(
+      (c) => !c.isMouse && c.ctrl && !c.shift && !c.alt && c.code === "KeyK"
+    )
   ) {
     return true;
   }
@@ -85,14 +96,16 @@ export function isSafeAppNavKey(
 
 /**
  * Prevents browser default shortcuts (F1 Help, F3 Find, F5 Reload, F6 Address bar,
- * Tab focus jump, Space scroll/button click, Ctrl+A/F/G/S/Z/Q/W, PageUp/PageDown scroll,
- * Alt menu) during active hotkey practice so practice stays 100% responsive and conflict-free.
+ * Tab focus jump, Space/Enter focused button click, Slash/Quote Firefox Quick Find,
+ * ArrowUp/ArrowDown/PageUp/PageDown scroll, Ctrl+A/F/G/S/Z/Q/W, Alt menu)
+ * during active hotkey practice so practice stays 100% responsive and conflict-free.
  */
 export function preventBrowserDefaultForPractice(
   e: KeyboardEvent,
-  expectedCombos: NormalizedKeyCombo[]
+  expectedCombos: NormalizedKeyCombo[],
+  skipIgnoreCheck = false
 ): void {
-  if (shouldIgnorePracticeKeyEvent(e, expectedCombos)) {
+  if (!skipIgnoreCheck && shouldIgnorePracticeKeyEvent(e, expectedCombos)) {
     return;
   }
 
@@ -101,7 +114,12 @@ export function preventBrowserDefaultForPractice(
     e.altKey ||
     e.code === "Tab" ||
     e.code === "Space" ||
+    e.code === "Enter" ||
     e.code === "Backquote" ||
+    e.code === "Slash" ||
+    e.code === "Quote" ||
+    e.code === "ArrowUp" ||
+    e.code === "ArrowDown" ||
     e.code === "PageUp" ||
     e.code === "PageDown" ||
     e.code === "Home" ||

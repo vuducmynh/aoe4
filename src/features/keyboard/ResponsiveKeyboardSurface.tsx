@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import type { StickyModifierState } from "@/domains/practice";
 import { useDeviceProfile } from "@/features/device/useDeviceProfile";
 import {
@@ -12,7 +13,7 @@ export type ResponsiveKeyboardSurfaceProps = KeyboardHighlightConfig & {
   latchedModifiers?: StickyModifierState;
 };
 
-export function ResponsiveKeyboardSurface(
+export const ResponsiveKeyboardSurface = memo(function ResponsiveKeyboardSurface(
   props: ResponsiveKeyboardSurfaceProps
 ) {
   const device = useDeviceProfile();
@@ -22,9 +23,6 @@ export function ResponsiveKeyboardSurface(
   }
 
   return (
-    <InteractiveKeyboard
-      {...props}
-      surfaceMode={device.keyboardSurface}
-    />
+    <InteractiveKeyboard {...props} surfaceMode={device.keyboardSurface} />
   );
-}
+});

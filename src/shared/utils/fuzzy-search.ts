@@ -65,8 +65,27 @@ function editDistanceAtMostOne(a: string, b: string): boolean {
 }
 
 export function scoreFuzzyMatch(query: string, fields: Array<string | undefined | null>): number {
-  const qNorm = normalizeSearchText(query);
-  if (!qNorm) return 1;
+  const trimmed = query.trim();
+  if (!trimmed) return 1;
+
+  const qNorm = normalizeSearchText(trimmed);
+  if (!qNorm) {
+    // Pure punctuation query (e.g. ",", "/", "-", ".") — never match everything!
+    const rawLower = trimmed.toLowerCase();
+    let best = 0;
+    for (let idx = 0; idx < fields.length; idx++) {
+      const raw = fields[idx];
+      if (!raw) continue;
+      const lower = raw.toLowerCase();
+      const fieldWeight = idx === 0 ? 1.15 : idx === 1 ? 1.05 : 1;
+      if (lower === rawLower) {
+        best = Math.max(best, 120 * fieldWeight);
+      } else if (lower.includes(rawLower)) {
+        best = Math.max(best, 80 * fieldWeight);
+      }
+    }
+    return best;
+  }
 
   const qTokens = qNorm.split(" ").filter(Boolean);
   const qCompact = compactText(qNorm);

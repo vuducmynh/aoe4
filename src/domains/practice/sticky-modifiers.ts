@@ -8,11 +8,11 @@ export interface StickyModifierState {
 
 export type ModifierKeyName = "ctrl" | "shift" | "alt";
 
-export const EMPTY_STICKY_MODIFIERS: StickyModifierState = {
+export const EMPTY_STICKY_MODIFIERS: StickyModifierState = Object.freeze({
   ctrl: false,
   shift: false,
   alt: false,
-};
+});
 
 const CODE_TO_MODIFIER: Record<string, ModifierKeyName> = {
   ControlLeft: "ctrl",
@@ -31,10 +31,11 @@ export function toggleStickyModifier(
   state: StickyModifierState,
   mod: ModifierKeyName
 ): StickyModifierState {
-  return {
+  const next = {
     ...state,
     [mod]: !state[mod],
   };
+  return !next.ctrl && !next.shift && !next.alt ? EMPTY_STICKY_MODIFIERS : next;
 }
 
 export function hasAnyStickyModifier(state: StickyModifierState): boolean {
@@ -68,6 +69,6 @@ export function consumeStickyModifiers(
 
   return {
     snapshot,
-    nextState: { ...EMPTY_STICKY_MODIFIERS },
+    nextState: EMPTY_STICKY_MODIFIERS,
   };
 }

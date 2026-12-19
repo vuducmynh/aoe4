@@ -21,7 +21,10 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AOE4 Hotkey Master — Luyện Phím Tắt & Combo Valdemar",
+  title: {
+    default: "AOE4 Hotkey Master — Luyện Phím Tắt & Combo Valdemar",
+    template: "%s | AOE4 Dojo",
+  },
   description:
     "Ứng dụng PWA offline luyện phím tắt, combo thực chiến Valdemar và lưới Grid xây dựng Đời I–IV Age of Empires IV chuẩn Tiếng Việt trong game.",
   manifest: "/manifest.webmanifest",
@@ -56,7 +59,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
       className={`${beVietnamPro.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="antialiased selection:bg-amber-500/30 selection:text-amber-200">
+      <body className="antialiased selection:bg-amber-500/30 selection:text-amber-950 dark:selection:text-amber-200">
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"

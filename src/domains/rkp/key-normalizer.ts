@@ -48,6 +48,17 @@ const KEY_TOKEN_MAP: Record<string, TokenSpec> = {
   Control: { code: "ControlLeft", label: "Ctrl" },
   Shift: { code: "ShiftLeft", label: "Shift" },
 
+  // Numpad operators & enter
+  NumpadAdd: { code: "NumpadAdd", label: "Num +", shortLabel: "Num+" },
+  NumpadPlus: { code: "NumpadAdd", label: "Num +", shortLabel: "Num+" },
+  NumpadSubtract: { code: "NumpadSubtract", label: "Num -", shortLabel: "Num-" },
+  NumpadMinus: { code: "NumpadSubtract", label: "Num -", shortLabel: "Num-" },
+  NumpadMultiply: { code: "NumpadMultiply", label: "Num *", shortLabel: "Num*" },
+  NumpadDivide: { code: "NumpadDivide", label: "Num /", shortLabel: "Num/" },
+  NumpadDecimal: { code: "NumpadDecimal", label: "Num .", shortLabel: "Num." },
+  NumpadPeriod: { code: "NumpadDecimal", label: "Num .", shortLabel: "Num." },
+  NumpadEnter: { code: "NumpadEnter", label: "Num Enter", shortLabel: "Num↵" },
+
   // Mouse buttons
   MouseX1: {
     code: "MouseX1",
@@ -250,6 +261,18 @@ export function createComboFromSpec(
 }
 
 /**
+ * Extracts the primary non-modifier display token from a NormalizedKeyCombo
+ * (e.g. "Ctrl + F" -> "F", "5 ×2" -> "5", standalone "Alt" -> "Alt").
+ */
+export function getMainKeyToken(combo?: NormalizedKeyCombo | null): string {
+  if (!combo) return "";
+  const nonMods = combo.tokens.filter(
+    (t) => t !== "Ctrl" && t !== "Shift" && t !== "Alt" && t !== "×2"
+  );
+  return nonMods[nonMods.length - 1] ?? combo.shortLabel;
+}
+
+/**
  * Map a browser KeyboardEvent.code (or mouse code) into a clean keycap label for wrong-key feedback.
  */
 export function formatCodeForFeedback(params: {
@@ -276,18 +299,31 @@ export function formatCodeForFeedback(params: {
     Tab: "Tab",
     Escape: "Esc",
     Backspace: "Bksp",
+    Delete: "Del",
+    Insert: "Ins",
     Enter: "Enter",
     PageUp: "PgUp",
     PageDown: "PgDn",
+    NumpadAdd: "Num +",
+    NumpadSubtract: "Num -",
+    NumpadMultiply: "Num *",
+    NumpadDivide: "Num /",
+    NumpadDecimal: "Num .",
+    NumpadEnter: "Num Enter",
     MouseX1: "Mouse 4",
     MouseX2: "Mouse 5",
     MouseMiddle: "Mouse 3",
+    MouseWheelUp: "Scroll↑",
+    MouseWheelDown: "Scroll↓",
   };
-  let keyLabel = codeLabels[params.code] ?? params.code;
-  if (params.code.startsWith("Key")) keyLabel = params.code.slice(3);
-  else if (params.code.startsWith("Digit")) keyLabel = params.code.slice(5);
-  else if (params.code.startsWith("Numpad")) keyLabel = `Num ${params.code.slice(6)}`;
-  else if (params.code.startsWith("Arrow")) keyLabel = params.code.slice(5);
+  let keyLabel = codeLabels[params.code];
+  if (!keyLabel) {
+    if (params.code.startsWith("Key")) keyLabel = params.code.slice(3);
+    else if (params.code.startsWith("Digit")) keyLabel = params.code.slice(5);
+    else if (params.code.startsWith("Numpad")) keyLabel = `Num ${params.code.slice(6)}`;
+    else if (params.code.startsWith("Arrow")) keyLabel = params.code.slice(5);
+    else keyLabel = params.code;
+  }
 
   const parts: string[] = [];
   if (params.ctrl) parts.push("Ctrl");

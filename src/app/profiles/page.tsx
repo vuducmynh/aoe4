@@ -1,12 +1,5 @@
-"use client";
-
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { redirect } from "next/navigation";
 
 export default function ProfilesRedirectPage() {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace("/?drawer=profile");
-  }, [router]);
-  return null;
+  redirect("/?drawer=profile");
 }

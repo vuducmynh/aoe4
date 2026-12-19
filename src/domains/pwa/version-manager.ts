@@ -11,6 +11,8 @@ export interface RemoteVersionPayload {
 const STORED_BUILD_KEY = "aoe4_active_build_id";
 const RELOAD_GUARD_KEY = "aoe4_auto_upgraded_to";
 
+let inFlightReconcile: Promise<boolean> | null = null;
+
 export function isRunningStandalonePwa(): boolean {
   if (typeof window === "undefined") return false;
   const mq = window.matchMedia?.("(display-mode: standalone)").matches;
@@ -33,13 +35,7 @@ export async function fetchLatestBuildVersion(): Promise<RemoteVersionPayload | 
   }
 }
 
-/**
- * Silent self-healing version reconciliation:
- * Compares local bundle buildId against live `/version.json`.
- * If mismatched (new deployment pushed), automatically purges stale caches,
- * updates the Service Worker, and refreshes seamlessly without user friction.
- */
-export async function reconcileVersionSilently(
+async function runReconcileVersionSilently(
   registration: ServiceWorkerRegistration | null
 ): Promise<boolean> {
   if (typeof window === "undefined" || !navigator.onLine) return false;
@@ -66,15 +62,27 @@ export async function reconcileVersionSilently(
   }
 
   try {
+    // Check/update SW BEFORE purging caches so offline assets aren't wiped on network drop
+    if (registration) {
+      await registration.update();
+    }
+  } catch {
+    // If update fails while offline, abort cache wipe to preserve offline usability
+    if (!navigator.onLine) {
+      return false;
+    }
+  }
+
+  try {
+    if (!navigator.onLine) {
+      return false;
+    }
     if ("caches" in window) {
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
-    if (registration) {
-      await registration.update().catch(() => {});
-      if (registration.waiting) {
-        registration.waiting.postMessage({ type: "SKIP_WAITING" });
-      }
+    if (registration?.waiting) {
+      registration.waiting.postMessage({ type: "SKIP_WAITING" });
     }
     localStorage.setItem(STORED_BUILD_KEY, remote.buildId);
   } catch {
@@ -83,4 +91,23 @@ export async function reconcileVersionSilently(
 
   window.location.reload();
   return true;
+}
+
+/**
+ * Silent self-healing version reconciliation with in-flight deduplication mutex:
+ * Compares local bundle buildId against live `/version.json`.
+ * If mismatched (new deployment pushed), updates the Service Worker first,
+ * then purges stale caches and refreshes seamlessly without user friction.
+ */
+export function reconcileVersionSilently(
+  registration: ServiceWorkerRegistration | null
+): Promise<boolean> {
+  if (inFlightReconcile) {
+    return inFlightReconcile;
+  }
+
+  inFlightReconcile = runReconcileVersionSilently(registration).finally(() => {
+    inFlightReconcile = null;
+  });
+  return inFlightReconcile;
 }

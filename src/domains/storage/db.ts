@@ -37,9 +37,29 @@ interface Aoe4TrainerDB extends DBSchema {
 const DB_NAME = "aoe4-hotkey-master-db";
 const DB_VERSION = 1;
 
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  id: "prefs",
+  hintLevel: "show",
+  adaptiveEnabled: true,
+  soundEnabled: true,
+  selectedCiv: "standard",
+  checkedSettingsIds: [],
+  excludedCommands: null,
+  updatedAt: new Date(0).toISOString(),
+};
+
 let dbPromise: Promise<IDBPDatabase<Aoe4TrainerDB>> | null = null;
+let lastKnownPrefs: UserPreferences = DEFAULT_PREFERENCES;
+let prefWriteQueue: Promise<unknown> = Promise.resolve();
+
+function isIdbAvailable(): boolean {
+  return typeof window !== "undefined" && typeof indexedDB !== "undefined";
+}
 
 function getDb(): Promise<IDBPDatabase<Aoe4TrainerDB>> {
+  if (!isIdbAvailable()) {
+    return Promise.reject(new Error("IndexedDB unavailable"));
+  }
   if (!dbPromise) {
     dbPromise = openDB<Aoe4TrainerDB>(DB_NAME, DB_VERSION, {
       upgrade(db) {
@@ -53,13 +73,23 @@ function getDb(): Promise<IDBPDatabase<Aoe4TrainerDB>> {
           db.createObjectStore("mastery", { keyPath: "id" });
         }
       },
+      blocking(_currentVersion, _blockedVersion, event) {
+        (event.target as IDBDatabase | null)?.close();
+        dbPromise = null;
+      },
+      terminated() {
+        dbPromise = null;
+      },
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
 }
 
 export async function loadCustomProfile(): Promise<StoredCustomProfile | null> {
-  if (typeof window === "undefined") return null;
+  if (!isIdbAvailable()) return null;
   try {
     const db = await getDb();
     return (await db.get("profiles", "active-custom")) ?? null;
@@ -78,55 +108,103 @@ export async function saveCustomProfile(
     rawContent,
     uploadedAt: new Date().toISOString(),
   };
-  const db = await getDb();
-  await db.put("profiles", record);
+  if (!isIdbAvailable()) return record;
+  try {
+    const db = await getDb();
+    await db.put("profiles", record);
+  } catch {
+    // Safari Private Mode / storage quota fallback: keep working in-memory
+  }
   return record;
 }
 
 export async function clearCustomProfile(): Promise<void> {
-  const db = await getDb();
-  await db.delete("profiles", "active-custom");
-}
-
-export const DEFAULT_PREFERENCES: UserPreferences = {
-  id: "prefs",
-  hintLevel: "show",
-  adaptiveEnabled: true,
-  soundEnabled: true,
-  selectedCiv: "standard",
-  checkedSettingsIds: [],
-  excludedCommands: null,
-  updatedAt: new Date(0).toISOString(),
-};
-
-export async function loadPreferences(): Promise<UserPreferences> {
-  if (typeof window === "undefined") return DEFAULT_PREFERENCES;
+  if (!isIdbAvailable()) return;
   try {
     const db = await getDb();
-    const saved = await db.get("preferences", "prefs");
-    return saved ? { ...DEFAULT_PREFERENCES, ...saved } : DEFAULT_PREFERENCES;
+    await db.delete("profiles", "active-custom");
   } catch {
-    return DEFAULT_PREFERENCES;
+    // Ignore storage errors gracefully
   }
 }
 
-export async function savePreferences(
-  prefs: Partial<UserPreferences>
+export async function loadPreferences(): Promise<UserPreferences> {
+  if (!isIdbAvailable()) return lastKnownPrefs;
+  try {
+    const db = await getDb();
+    const saved = await db.get("preferences", "prefs");
+    const resolved = saved
+      ? { ...DEFAULT_PREFERENCES, ...saved }
+      : DEFAULT_PREFERENCES;
+    lastKnownPrefs = resolved;
+    return resolved;
+  } catch {
+    return lastKnownPrefs;
+  }
+}
+
+export type PreferencesPatchInput =
+  | Partial<UserPreferences>
+  | ((current: UserPreferences) => Partial<UserPreferences>);
+
+/**
+ * Serialized, atomic single-transaction read-modify-write for preferences.
+ * Guarantees rapid back-to-back toggles never lose updates and degrades safely
+ * in Safari Private Mode / restricted storage environments.
+ */
+export function savePreferences(
+  prefs: PreferencesPatchInput
 ): Promise<UserPreferences> {
-  const current = await loadPreferences();
-  const next: UserPreferences = {
-    ...current,
-    ...prefs,
-    id: "prefs",
-    updatedAt: new Date().toISOString(),
+  const run = async (): Promise<UserPreferences> => {
+    const fallbackCompute = (base: UserPreferences): UserPreferences => {
+      const patch = typeof prefs === "function" ? prefs(base) : prefs;
+      return {
+        ...base,
+        ...patch,
+        id: "prefs",
+        updatedAt: new Date().toISOString(),
+      };
+    };
+
+    if (!isIdbAvailable()) {
+      lastKnownPrefs = fallbackCompute(lastKnownPrefs);
+      return lastKnownPrefs;
+    }
+
+    try {
+      const db = await getDb();
+      const tx = db.transaction("preferences", "readwrite");
+      const saved = await tx.store.get("prefs");
+      const current: UserPreferences = saved
+        ? { ...DEFAULT_PREFERENCES, ...saved }
+        : DEFAULT_PREFERENCES;
+      const patch = typeof prefs === "function" ? prefs(current) : prefs;
+      const next: UserPreferences = {
+        ...current,
+        ...patch,
+        id: "prefs",
+        updatedAt: new Date().toISOString(),
+      };
+      await tx.store.put(next);
+      await tx.done;
+      lastKnownPrefs = next;
+      return next;
+    } catch {
+      lastKnownPrefs = fallbackCompute(lastKnownPrefs);
+      return lastKnownPrefs;
+    }
   };
-  const db = await getDb();
-  await db.put("preferences", next);
-  return next;
+
+  const chained = prefWriteQueue.then(run, run);
+  prefWriteQueue = chained.then(
+    () => undefined,
+    () => undefined
+  );
+  return chained;
 }
 
 export async function loadAllMastery(): Promise<Record<string, CommandMastery>> {
-  if (typeof window === "undefined") return {};
+  if (!isIdbAvailable()) return {};
   try {
     const db = await getDb();
     const all = await db.getAll("mastery");
@@ -139,11 +217,21 @@ export async function loadAllMastery(): Promise<Record<string, CommandMastery>> 
 }
 
 export async function saveMasteryRecord(record: CommandMastery): Promise<void> {
-  const db = await getDb();
-  await db.put("mastery", record);
+  if (!isIdbAvailable()) return;
+  try {
+    const db = await getDb();
+    await db.put("mastery", record);
+  } catch {
+    // Ignore storage errors gracefully (e.g. Safari Private Mode)
+  }
 }
 
 export async function resetAllMastery(): Promise<void> {
-  const db = await getDb();
-  await db.clear("mastery");
+  if (!isIdbAvailable()) return;
+  try {
+    const db = await getDb();
+    await db.clear("mastery");
+  } catch {
+    // Ignore storage errors gracefully
+  }
 }

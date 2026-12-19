@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   isRunningStandalonePwa,
   reconcileVersionSilently,
@@ -18,19 +25,76 @@ export interface PwaController {
   installPwa: () => Promise<void>;
 }
 
+function subscribeOnline(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", onStoreChange);
+  window.addEventListener("offline", onStoreChange);
+  return () => {
+    window.removeEventListener("online", onStoreChange);
+    window.removeEventListener("offline", onStoreChange);
+  };
+}
+
+function getOnlineSnapshot(): boolean {
+  return typeof navigator !== "undefined" ? navigator.onLine : true;
+}
+
+function getOnlineServerSnapshot(): boolean {
+  return true;
+}
+
+function subscribeStandalone(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const mql = window.matchMedia?.("(display-mode: standalone)");
+  window.addEventListener("appinstalled", onStoreChange);
+
+  if (mql) {
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onStoreChange);
+    } else {
+      mql.addListener(onStoreChange);
+    }
+  }
+
+  return () => {
+    window.removeEventListener("appinstalled", onStoreChange);
+    if (mql) {
+      if (typeof mql.removeEventListener === "function") {
+        mql.removeEventListener("change", onStoreChange);
+      } else {
+        mql.removeListener(onStoreChange);
+      }
+    }
+  };
+}
+
+function getStandaloneSnapshot(): boolean {
+  return isRunningStandalonePwa();
+}
+
+function getStandaloneServerSnapshot(): boolean {
+  return false;
+}
+
 export function usePwaUpdater(): PwaController {
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const [isOnline, setIsOnline] = useState(true);
-  const [isStandalone, setIsStandalone] = useState(false);
+  const isOnline = useSyncExternalStore(
+    subscribeOnline,
+    getOnlineSnapshot,
+    getOnlineServerSnapshot
+  );
+  const isStandalone = useSyncExternalStore(
+    subscribeStandalone,
+    getStandaloneSnapshot,
+    getStandaloneServerSnapshot
+  );
   const regRef = useRef<ServiceWorkerRegistration | null>(null);
   const reloadingRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-
-    setIsOnline(navigator.onLine);
-    setIsStandalone(isRunningStandalonePwa());
+    let active = true;
 
     const triggerSilentSync = () => {
       if (navigator.onLine) {
@@ -39,10 +103,8 @@ export function usePwaUpdater(): PwaController {
     };
 
     const onOnline = () => {
-      setIsOnline(true);
       triggerSilentSync();
     };
-    const onOffline = () => setIsOnline(false);
 
     const onBeforeInstall = (e: Event) => {
       e.preventDefault();
@@ -51,11 +113,9 @@ export function usePwaUpdater(): PwaController {
 
     const onAppInstalled = () => {
       setDeferredPrompt(null);
-      setIsStandalone(true);
     };
 
     window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onAppInstalled);
 
@@ -65,10 +125,12 @@ export function usePwaUpdater(): PwaController {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then((reg) => {
+          if (!active) return;
           regRef.current = reg;
           triggerSilentSync();
         })
         .catch(() => {
+          if (!active) return;
           // Even without SW, still reconcile version against /version.json
           triggerSilentSync();
         });
@@ -100,8 +162,9 @@ export function usePwaUpdater(): PwaController {
     }
 
     return () => {
+      active = false;
+      regRef.current = null;
       window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onAppInstalled);
       cleanupSw();
@@ -110,17 +173,26 @@ export function usePwaUpdater(): PwaController {
 
   const installPwa = useCallback(async () => {
     if (!deferredPrompt) return;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === "accepted") {
+    try {
+      await deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+    } catch {
+      // Prompt may be unavailable or cancelled by browser
+    } finally {
+      // BeforeInstallPromptEvent is single-use per spec
       setDeferredPrompt(null);
     }
   }, [deferredPrompt]);
 
-  return {
-    isOnline,
-    isStandalone,
-    canInstall: Boolean(deferredPrompt) && !isStandalone,
-    installPwa,
-  };
+  const canInstall = Boolean(deferredPrompt) && !isStandalone;
+
+  return useMemo<PwaController>(
+    () => ({
+      isOnline,
+      isStandalone,
+      canInstall,
+      installPwa,
+    }),
+    [isOnline, isStandalone, canInstall, installPwa]
+  );
 }

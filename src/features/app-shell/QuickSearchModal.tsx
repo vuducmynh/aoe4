@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowRight01Icon,
@@ -14,8 +14,9 @@ import {
   COMMANDS_CATALOG,
   getCommandSearchFields,
 } from "@/domains/aoe4";
+import { getComboSearchFields } from "@/domains/curriculum";
 import { resolveCommandCombos } from "@/domains/rkp";
-import { useApp } from "@/features/app-shell/AppProvider";
+import { useProfile } from "@/features/app-shell/AppProvider";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
 import { filterAndSortFuzzy } from "@/shared/utils/fuzzy-search";
@@ -29,29 +30,22 @@ interface SearchResultItem {
   icon?: string;
   href: string;
   keyTokens?: string[];
+  unbound?: boolean;
   searchFields: string[];
 }
 
 export function QuickSearchModal({
-  open,
+  open = true,
   onClose,
 }: {
-  open: boolean;
+  open?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { activeProfile, resolvedCombos, excludedSet } = useApp();
+  const { activeProfile, resolvedCombos, excludedSet } = useProfile();
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setQuery("");
-      setSelectedIdx(0);
-      window.setTimeout(() => inputRef.current?.focus(), 20);
-    }
-  }, [open]);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const allEntries = useMemo<SearchResultItem[]>(() => {
     const out: SearchResultItem[] = [];
@@ -74,7 +68,7 @@ export function QuickSearchModal({
       });
     }
 
-    // 2. Combos
+    // 2. Combos (unbound combos are badged and routed to Learn hub instead of broken /combo)
     for (const combo of resolvedCombos) {
       out.push({
         id: `cb:${combo.id}`,
@@ -82,14 +76,11 @@ export function QuickSearchModal({
         title: combo.titleVi,
         subtitle: combo.steps.map((s) => s.primary?.shortLabel ?? "?").join(" → "),
         icon: combo.heroIcon,
-        href: `/combo?id=${encodeURIComponent(combo.id)}`,
-        searchFields: [
-          combo.titleVi,
-          combo.subtitleVi,
-          combo.category,
-          ...combo.steps.map((s) => s.labelVi),
-          ...combo.steps.map((s) => s.primary?.shortLabel ?? ""),
-        ],
+        href: combo.hasUnboundStep
+          ? "/learn?tab=combos"
+          : `/combo?id=${encodeURIComponent(combo.id)}`,
+        unbound: combo.hasUnboundStep,
+        searchFields: getComboSearchFields(combo),
       });
     }
 
@@ -116,61 +107,95 @@ export function QuickSearchModal({
     return filterAndSortFuzzy(allEntries, query, (i) => i.searchFields).slice(0, 12);
   }, [allEntries, query]);
 
+  const safeSelectedIdx =
+    results.length > 0 ? Math.min(selectedIdx, results.length - 1) : 0;
+
+  const navigateItem = useCallback(
+    (item: SearchResultItem) => {
+      onClose();
+      router.push(item.href);
+    },
+    [onClose, router]
+  );
+
+  // Body scroll lock while open
   useEffect(() => {
-    setSelectedIdx(0);
-  }, [query]);
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
+  // Global keyboard navigation + Escape even if focus leaves the input
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === "ArrowDown" && results.length > 0) {
+        e.preventDefault();
+        setSelectedIdx((i) => {
+          const next = Math.min(results.length - 1, Math.min(i, results.length - 1) + 1);
+          const el = listRef.current?.querySelector<HTMLElement>(`[data-idx="${next}"]`);
+          el?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "ArrowUp" && results.length > 0) {
+        e.preventDefault();
+        setSelectedIdx((i) => {
+          const next = Math.max(0, Math.min(i, results.length - 1) - 1);
+          const el = listRef.current?.querySelector<HTMLElement>(`[data-idx="${next}"]`);
+          el?.scrollIntoView({ block: "nearest" });
+          return next;
+        });
+      } else if (e.key === "Enter" && results[safeSelectedIdx]) {
+        e.preventDefault();
+        navigateItem(results[safeSelectedIdx]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [navigateItem, onClose, open, results, safeSelectedIdx]);
 
   if (!open) return null;
-
-  const navigateItem = (item: SearchResultItem) => {
-    onClose();
-    router.push(item.href);
-  };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Tìm nhanh phím tắt"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-60 flex items-start justify-center bg-black/60 p-4 pt-[12vh] backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3">
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
           <input
-            ref={inputRef}
+            autoFocus
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                onClose();
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setSelectedIdx((i) => Math.min(results.length - 1, i + 1));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setSelectedIdx((i) => Math.max(0, i - 1));
-              } else if (e.key === "Enter" && results[selectedIdx]) {
-                e.preventDefault();
-                navigateItem(results[selectedIdx]);
-              }
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIdx(0);
             }}
             placeholder="Tìm phím, combo, civ (VN không dấu hoặc EN: tc, rax, proxy, nha linh, delhi...)"
-            className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] focus:outline-none"
+            aria-label="Tìm nhanh phím, combo, văn minh"
+            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted focus:outline-none"
           />
-          <kbd className="rounded-md border border-[var(--border)] bg-[var(--surface-secondary)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted)]">
+          <kbd className="rounded-md border border-border bg-surface-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted">
             Esc
           </kbd>
         </div>
 
-        <div className="max-h-[55vh] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-[55vh] overflow-y-auto p-2">
           {results.length === 0 ? (
-            <div className="py-10 text-center text-sm text-[var(--muted)]">
+            <div className="py-10 text-center text-sm text-muted">
               Không tìm thấy kết quả cho &ldquo;{query}&rdquo;
             </div>
           ) : (
@@ -179,13 +204,14 @@ export function QuickSearchModal({
                 <button
                   key={item.id}
                   type="button"
+                  data-idx={idx}
                   onMouseEnter={() => setSelectedIdx(idx)}
                   onClick={() => navigateItem(item)}
                   className={cn(
-                    "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer",
-                    idx === selectedIdx
-                      ? "bg-amber-500/15 text-[var(--foreground)]"
-                      : "hover:bg-[var(--surface-secondary)]"
+                    "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    idx === safeSelectedIdx
+                      ? "bg-amber-500/15 text-foreground"
+                      : "hover:bg-surface-secondary"
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-3">
@@ -195,7 +221,7 @@ export function QuickSearchModal({
                         <span className="truncate text-sm font-semibold">
                           {item.title}
                         </span>
-                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-[var(--surface-secondary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted)]">
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-surface-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted">
                           <HugeiconsIcon
                             icon={
                               item.kind === "combo"
@@ -212,8 +238,13 @@ export function QuickSearchModal({
                               ? "Grid"
                               : "Phím"}
                         </span>
+                        {item.unbound && (
+                          <span className="inline-flex shrink-0 items-center rounded border border-dashed border-amber-400/50 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
+                            Thiếu phím
+                          </span>
+                        )}
                       </div>
-                      <div className="truncate text-xs text-[var(--muted)]">
+                      <div className="truncate text-xs text-muted">
                         {item.subtitle}
                       </div>
                     </div>
@@ -225,7 +256,7 @@ export function QuickSearchModal({
                     <HugeiconsIcon
                       icon={ArrowRight01Icon}
                       size={14}
-                      className="text-[var(--muted)]"
+                      className="text-muted"
                     />
                   </div>
                 </button>

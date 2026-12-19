@@ -2,10 +2,25 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { parseRkpFile, diffRkpProfiles, resolveCommandCombos } from "../index";
+import {
+  parseRkpFile,
+  diffRkpProfiles,
+  resolveCommandCombos,
+  getMainKeyToken,
+  normalizeAoe4Combo,
+  formatCodeForFeedback,
+} from "../index";
 import { VALDY_DEFAULT_RKP_CONTENT } from "../data/valdy-default";
-import { resolveComboLessons, VALDEMAR_COMBO_LESSONS } from "../../curriculum/combos";
+import {
+  resolveComboLessons,
+  VALDEMAR_COMBO_LESSONS,
+  getComboSearchFields,
+} from "../../curriculum/combos";
 import { evaluatePracticeInput } from "../../practice/matcher";
+import {
+  shouldIgnorePracticeKeyEvent,
+  preventBrowserDefaultForPractice,
+} from "../../practice/input-guard";
 import {
   EMPTY_STICKY_MODIFIERS,
   consumeStickyModifiers,
@@ -600,5 +615,267 @@ describe("Sticky Modifiers & Missing Modifier Feedback", () => {
     if (missingMouseCtrl.result.status === "wrong") {
       assert.deepEqual(missingMouseCtrl.result.missingModifiers, ["Ctrl"]);
     }
+  });
+});
+
+describe("Phase 2 Bug-Hunter Regression Suite", () => {
+  it("respects explicit unbinds in resolveCommandCombos without leaking gridCommandMap", () => {
+    const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+
+    // Valdemar explicitly unbound control group 5 in bindingGroups; must NOT resurrect from fullyRemappableBindingGroups
+    assert.deepEqual(resolveCommandCombos(profile, "hkgroup_select5"), []);
+    assert.deepEqual(resolveCommandCombos(profile, "hkgroup_set5"), []);
+    assert.deepEqual(resolveCommandCombos(profile, "hkgroup_focus5"), []);
+    assert.deepEqual(resolveCommandCombos(profile, "hkgroup_add5"), []);
+    assert.deepEqual(resolveCommandCombos(profile, "pick_next_town"), []);
+
+    // Grid-only commands absent from commandMap still resolve via gridCommandMap
+    assert.equal(resolveCommandCombos(profile, "build_house")[0]?.signature, "KeyQ");
+    assert.equal(resolveCommandCombos(profile, "train_villager")[0]?.signature, "KeyQ");
+
+    // Custom .rkp explicitly unbinding pick_all_keep marks Delhi combo as hasUnboundStep
+    const unboundKeepText = VALDY_DEFAULT_RKP_CONTENT.replace(
+      'command = "pick_all_keep",\r\n\t\t\t\tkeycombos =  \r\n\t\t\t\t{\r\n\t\t\t\t\t \r\n\t\t\t\t\t{\r\n\t\t\t\t\t\tcombo = "Control+5",',
+      'command = "pick_all_keep",\r\n\t\t\t\tkeycombos =  \r\n\t\t\t\t{\r\n\t\t\t\t\t \r\n\t\t\t\t\t{\r\n\t\t\t\t\t\tcombo = "",'
+    );
+    const custom = parseRkpFile(unboundKeepText, "NoKeep.rkp");
+    assert.deepEqual(resolveCommandCombos(custom, "pick_all_keep"), []);
+    const combos = resolveComboLessons(custom);
+    const delhi = combos.find((c) => c.id === "delhi-village-fortress");
+    assert.equal(delhi?.hasUnboundStep, true);
+  });
+
+  it("parses spaces-formatted, same-line brace, commented, and reordered .rkp files accurately", () => {
+    const spacesReorderedRkp = `
+      -- Custom exported profile with spaces and reordered fields
+      profile = {
+        name = "SpacesPro",
+        classicKeys = false,
+        fullyRemappable = false,
+        bindingGroups = {
+          hud_unit_control = {
+            {
+              keycombos = {
+                {
+                  repeatCount = 1,
+                  event = "Press",
+                  combo = "5",
+                },
+              },
+              command = "select_focus_capital",
+            },
+            {
+              command = "select_all_town_centers",
+              keycombos = {
+                { combo = "H", repeatCount = -1, event = "Press" },
+              },
+            },
+          },
+        },
+      }
+    `;
+    const parsed = parseRkpFile(spacesReorderedRkp, "spaces.rkp");
+    assert.equal(parsed.name, "SpacesPro");
+    const cap = resolveCommandCombos(parsed, "select_focus_capital");
+    assert.equal(cap.length, 1);
+    assert.equal(cap[0]?.doubleTap, true);
+    assert.equal(cap[0]?.signature, "Digit5:x2");
+    assert.equal(resolveCommandCombos(parsed, "select_all_town_centers")[0]?.signature, "KeyH");
+  });
+
+  it("rejects malformed or empty-binding .rkp files", () => {
+    const emptyBindingsRkp = `
+      profile = {
+        name = "Empty",
+        bindingGroups = {
+          hud_unit_control = {
+            {
+              command = "select_all_town_centers",
+              keycombos = {
+                { combo = "", event = "Press", repeatCount = -1 },
+              },
+            },
+          },
+        },
+      }
+    `;
+    assert.throws(
+      () => parseRkpFile(emptyBindingsRkp, "empty.rkp"),
+      /Tệp \.rkp không chứa phím tắt hợp lệ\./
+    );
+  });
+
+  it("keeps fullyRemappable=true commandMap and diffRkpProfiles cleanly scoped without grid explosion", () => {
+    const base = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+    const fullText = VALDY_DEFAULT_RKP_CONTENT.replace(
+      "\tfullyRemappable = false,",
+      "\tfullyRemappable = true,"
+    );
+    const full = parseRkpFile(fullText, "ValdyFull.rkp");
+
+    assert.equal(full.fullyRemappable, true);
+    // commandMap stays scoped to global groups (~293) instead of exploding to 1,296 grid commands
+    assert.ok(
+      Object.keys(full.commandMap).length < 400,
+      `Expected scoped commandMap, got ${Object.keys(full.commandMap).length}`
+    );
+    // Grid commands still live in gridCommandMap and resolve cleanly
+    assert.ok(Object.keys(full.gridCommandMap).length > 1000);
+    assert.equal(resolveCommandCombos(full, "build_house")[0]?.signature, "KeyQ");
+
+    // Diff against Valdy.rkp must not flood with 1,000+ bogus grid diffs
+    const diff = diffRkpProfiles(base, full);
+    assert.ok(
+      diff.totalDifferences < 60,
+      `Expected clean global diff, got ${diff.totalDifferences}`
+    );
+  });
+
+  it("normalizes Numpad operators and exposes SSOT getMainKeyToken & getComboSearchFields", () => {
+    const numAdd = normalizeAoe4Combo("NumpadAdd");
+    assert.equal(numAdd?.code, "NumpadAdd");
+    assert.equal(numAdd?.shortLabel, "Num+");
+    assert.equal(formatCodeForFeedback({ code: "NumpadAdd" }), "Num +");
+
+    const numEnter = normalizeAoe4Combo("NumpadEnter");
+    assert.equal(numEnter?.code, "NumpadEnter");
+    assert.equal(numEnter?.shortLabel, "Num↵");
+    assert.equal(formatCodeForFeedback({ code: "NumpadEnter" }), "Num Enter");
+
+    assert.equal(normalizeAoe4Combo("NumpadSubtract")?.shortLabel, "Num-");
+    assert.equal(normalizeAoe4Combo("NumpadMultiply")?.shortLabel, "Num*");
+    assert.equal(normalizeAoe4Combo("NumpadDivide")?.shortLabel, "Num/");
+    assert.equal(normalizeAoe4Combo("NumpadDecimal")?.shortLabel, "Num.");
+
+    assert.equal(getMainKeyToken(normalizeAoe4Combo("Control+F")), "F");
+    assert.equal(getMainKeyToken(normalizeAoe4Combo("5", 1)), "5");
+    assert.equal(getMainKeyToken(normalizeAoe4Combo("Alt")), "Alt");
+    assert.equal(getMainKeyToken(null), "");
+
+    const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+    const tcCombo = resolveComboLessons(profile).find(
+      (c) => c.id === "macro-no-look-villager"
+    )!;
+    const fields = getComboSearchFields(tcCombo);
+    assert.equal(fields[0], tcCombo.titleVi);
+    assert.equal(fields.includes("5"), true);
+    assert.equal(fields.includes("Q"), true);
+  });
+
+  it("handles standalone modifiers, MouseWheel distinction, empty codes, and singleton EMPTY_STICKY_MODIFIERS", () => {
+    const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+    const orbitCombos = resolveCommandCombos(profile, "orbit");
+    assert.equal(orbitCombos[0]?.code, "AltLeft");
+
+    // Physical AltLeft keydown (alt: true) matches standalone Alt target
+    const altPhys = evaluatePracticeInput({
+      input: { code: "AltLeft", isMouse: false, ctrl: false, shift: false, alt: true, timestamp: 1000 },
+      acceptedCombos: orbitCombos,
+      pendingDoubleTap: null,
+    });
+    assert.equal(altPhys.result.status, "correct");
+
+    // Physical AltRight keydown also matches standalone Alt
+    const altRight = evaluatePracticeInput({
+      input: { code: "AltRight", isMouse: false, ctrl: false, shift: false, alt: true, timestamp: 1100 },
+      acceptedCombos: orbitCombos,
+      pendingDoubleTap: null,
+    });
+    assert.equal(altRight.result.status, "correct");
+
+    // Virtual Alt click (alt: false) matches standalone Alt
+    const altVirtual = evaluatePracticeInput({
+      input: { code: "AltLeft", isMouse: false, ctrl: false, shift: false, alt: false, timestamp: 1200 },
+      acceptedCombos: orbitCombos,
+      pendingDoubleTap: null,
+    });
+    assert.equal(altVirtual.result.status, "correct");
+
+    // Holding extra Ctrl+Alt does NOT match standalone Alt (ignored as non-matching modifier)
+    const ctrlAlt = evaluatePracticeInput({
+      input: { code: "AltLeft", isMouse: false, ctrl: true, shift: false, alt: true, timestamp: 1300 },
+      acceptedCombos: orbitCombos,
+      pendingDoubleTap: null,
+    });
+    assert.equal(ctrlAlt.result.status, "ignore");
+
+    // MouseWheelDown must NOT match MouseWheelUp
+    const wheelUp = normalizeAoe4Combo("MouseWheelUp")!;
+    const wheelMismatch = evaluatePracticeInput({
+      input: { code: "MouseWheelDown", isMouse: true, ctrl: false, shift: false, alt: false, timestamp: 1400 },
+      acceptedCombos: [wheelUp],
+      pendingDoubleTap: null,
+    });
+    assert.equal(wheelMismatch.result.status, "wrong");
+
+    // Empty / Unidentified codes are ignored cleanly
+    const emptyCode = evaluatePracticeInput({
+      input: { code: "", isMouse: false, ctrl: false, shift: false, alt: false, timestamp: 1500 },
+      acceptedCombos: orbitCombos,
+      pendingDoubleTap: null,
+    });
+    assert.equal(emptyCode.result.status, "ignore");
+
+    const unidCode = evaluatePracticeInput({
+      input: { code: "Unidentified", isMouse: false, ctrl: false, shift: false, alt: false, timestamp: 1600 },
+      acceptedCombos: orbitCombos,
+      pendingDoubleTap: null,
+    });
+    assert.equal(unidCode.result.status, "ignore");
+
+    // consumeStickyModifiers & toggling back to off return exact singleton EMPTY_STICKY_MODIFIERS
+    const latched = toggleStickyModifier(EMPTY_STICKY_MODIFIERS, "ctrl");
+    const consumed = consumeStickyModifiers(latched, { code: "KeyF", timestamp: 2000 });
+    assert.strictEqual(consumed.nextState, EMPTY_STICKY_MODIFIERS);
+    const untoggled = toggleStickyModifier(latched, "ctrl");
+    assert.strictEqual(untoggled, EMPTY_STICKY_MODIFIERS);
+  });
+
+  it("guards Ctrl+K with !alt, blocks Enter/Slash/Quote/Arrows, and handles pure punctuation fuzzy queries", () => {
+    const ctrlAltK = normalizeAoe4Combo("Control+Alt+K")!;
+    const makeKeyEvent = (overrides: Partial<KeyboardEvent>) => {
+      let prevented = false;
+      const evt = {
+        code: "KeyK",
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        target: null,
+        preventDefault: () => {
+          prevented = true;
+        },
+        ...overrides,
+      } as unknown as KeyboardEvent;
+      return { evt, isPrevented: () => prevented };
+    };
+
+    // Plain Ctrl+K should still be ignored (open QuickSearch) when target is Ctrl+Alt+K
+    const plainCtrlK = makeKeyEvent({ code: "KeyK", ctrlKey: true });
+    assert.equal(shouldIgnorePracticeKeyEvent(plainCtrlK.evt, [ctrlAltK]), true);
+
+    // Unidentified code is ignored by input guard
+    const unid = makeKeyEvent({ code: "Unidentified" });
+    assert.equal(shouldIgnorePracticeKeyEvent(unid.evt, [ctrlAltK]), true);
+
+    // Enter, Slash, Quote, ArrowUp, ArrowDown prevent default during practice (with skipIgnoreCheck)
+    for (const code of ["Enter", "Slash", "Quote", "ArrowUp", "ArrowDown"]) {
+      const k = makeKeyEvent({ code });
+      preventBrowserDefaultForPractice(k.evt, [], true);
+      assert.equal(k.isPrevented(), true, `Expected ${code} to call preventDefault`);
+    }
+
+    // Pure punctuation fuzzy search must NOT match every item
+    const items = [
+      { id: "tc", fields: ["Chọn tất cả Nhà chính", "5"] },
+      { id: "idle-mil", fields: ["Xoay vòng quân nhàn rỗi", ","] },
+    ];
+    const commaResults = filterAndSortFuzzy(items, ",", (i) => i.fields);
+    assert.deepEqual(
+      commaResults.map((r) => r.id),
+      ["idle-mil"]
+    );
+    const bangResults = filterAndSortFuzzy(items, "!!!", (i) => i.fields);
+    assert.deepEqual(bangResults, []);
   });
 });

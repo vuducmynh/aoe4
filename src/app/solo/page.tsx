@@ -1,5 +1,5 @@
-import { SoloPracticeView } from "@/features/solo-practice/SoloPracticeView";
+import { redirect } from "next/navigation";
 
-export default function SoloPage() {
-  return <SoloPracticeView />;
+export default function SoloRedirectPage() {
+  redirect("/");
 }

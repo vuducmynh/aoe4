@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   EMPTY_STICKY_MODIFIERS,
   consumeStickyModifiers,
@@ -18,7 +24,8 @@ import {
   type StickyModifierState,
 } from "@/domains/practice";
 import type { NormalizedKeyCombo } from "@/domains/rkp";
-import { useDeviceProfile } from "@/features/device/useDeviceProfile";
+import { getDeviceSnapshot } from "@/features/device/useDeviceProfile";
+import { clearAllPressedKeys, setKeyPressed } from "./pressed-keys-store";
 
 export interface UsePracticeInputOptions {
   enabled: boolean;
@@ -32,7 +39,6 @@ export interface UsePracticeInputOptions {
 }
 
 export interface UsePracticeInputResult {
-  pressedCodes: Set<string>;
   stickyModifiers: StickyModifierState;
   clearStickyModifiers: () => void;
   toggleModifier: (mod: ModifierKeyName) => void;
@@ -43,10 +49,13 @@ export interface UsePracticeInputResult {
   ) => void;
 }
 
+const MAC_CAPSLOCK_FALLBACK_WINDOW_MS = 250;
+
 /**
  * Unified keyboard, mouse side-button, and touch virtual-key input hook
- * with sticky modifier latching for mobile/tablet touch play and safe
- * Desktop browser-conflict escape hatch (Ctrl+W, Ctrl+Tab, Mouse X1/X2).
+ * with fine-grained pressed-key store updates, sticky modifier latching,
+ * standalone modifier target support, macOS CapsLock recovery, and safe
+ * Desktop browser-conflict escape hatch.
  */
 export function usePracticeInput(
   options: UsePracticeInputOptions
@@ -57,20 +66,20 @@ export function usePracticeInput(
     captureMouse = true,
   } = options;
 
-  const device = useDeviceProfile();
-  const [pressedCodes, setPressedCodes] = useState<Set<string>>(() => new Set());
   const [stickyModifiers, setStickyModifiers] = useState<StickyModifierState>(
     EMPTY_STICKY_MODIFIERS
   );
 
   const optionsRef = useRef(options);
-  optionsRef.current = options;
-
   const stickyRef = useRef<StickyModifierState>(EMPTY_STICKY_MODIFIERS);
-  const inputModalityRef = useRef(device.inputModality);
-  inputModalityRef.current = device.inputModality;
+  const lastCapsLockDownAtRef = useRef<number>(0);
+
+  useLayoutEffect(() => {
+    optionsRef.current = options;
+  });
 
   const clearStickyModifiers = useCallback(() => {
+    if (!hasAnyStickyModifier(stickyRef.current)) return;
     stickyRef.current = EMPTY_STICKY_MODIFIERS;
     setStickyModifiers(EMPTY_STICKY_MODIFIERS);
   }, []);
@@ -85,13 +94,14 @@ export function usePracticeInput(
 
   useEffect(() => {
     if (!enabled) {
-      setPressedCodes((prev) => (prev.size === 0 ? prev : new Set()));
+      clearAllPressedKeys();
 
       if (!allowEnterWhenDisabled || !hasEnterHandler) {
         return;
       }
 
       const onDisabledKeyDown = (e: KeyboardEvent) => {
+        if (!e.code || e.code === "Unidentified") return;
         if (shouldIgnorePracticeKeyEvent(e, [])) return;
         if (isSafeAppNavKey(e, [], "Enter")) {
           e.preventDefault();
@@ -108,6 +118,8 @@ export function usePracticeInput(
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.code || e.code === "Unidentified") return;
+
       const opts = optionsRef.current;
       const expected = opts.expectedCombos;
 
@@ -131,15 +143,14 @@ export function usePracticeInput(
         return;
       }
 
-      preventBrowserDefaultForPractice(e, expected);
+      preventBrowserDefaultForPractice(e, expected, true);
       if (e.repeat) return;
 
-      setPressedCodes((prev) => {
-        if (prev.has(e.code)) return prev;
-        const next = new Set(prev);
-        next.add(e.code);
-        return next;
-      });
+      if (e.code === "CapsLock") {
+        lastCapsLockDownAtRef.current = performance.now();
+      }
+
+      setKeyPressed(e.code, true);
 
       if (
         getModifierFromCode(e.code) === null &&
@@ -153,16 +164,35 @@ export function usePracticeInput(
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      setPressedCodes((prev) => {
-        if (!prev.has(e.code)) return prev;
-        const next = new Set(prev);
-        next.delete(e.code);
-        return next;
-      });
+      if (!e.code || e.code === "Unidentified") return;
+
+      setKeyPressed(e.code, false);
+
+      // macOS CapsLock OFF emits only `keyup` without a preceding `keydown`
+      if (e.code === "CapsLock") {
+        const now = performance.now();
+        if (now - lastCapsLockDownAtRef.current > MAC_CAPSLOCK_FALLBACK_WINDOW_MS) {
+          lastCapsLockDownAtRef.current = 0;
+          const opts = optionsRef.current;
+          if (!shouldIgnorePracticeKeyEvent(e, opts.expectedCombos)) {
+            if (hasAnyStickyModifier(stickyRef.current)) {
+              stickyRef.current = EMPTY_STICKY_MODIFIERS;
+              setStickyModifiers(EMPTY_STICKY_MODIFIERS);
+            }
+            opts.onInput(snapshotFromKeyboardEvent(e));
+          }
+        }
+      }
     };
 
     const onBlur = () => {
-      setPressedCodes((prev) => (prev.size === 0 ? prev : new Set()));
+      clearAllPressedKeys();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        clearAllPressedKeys();
+      }
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -183,15 +213,18 @@ export function usePracticeInput(
     window.addEventListener("keydown", onKeyDown, { capture: true });
     window.addEventListener("keyup", onKeyUp, { capture: true });
     window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     if (captureMouse) {
       window.addEventListener("mousedown", onMouseDown, { capture: true });
       window.addEventListener("auxclick", onAuxClick, { capture: true });
     }
 
     return () => {
+      clearAllPressedKeys();
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("keyup", onKeyUp, { capture: true });
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (captureMouse) {
         window.removeEventListener("mousedown", onMouseDown, { capture: true });
         window.removeEventListener("auxclick", onAuxClick, { capture: true });
@@ -202,10 +235,34 @@ export function usePracticeInput(
   const handleVirtualKeyClick = useCallback(
     (code: string, isMouse?: boolean, mouseButton?: number) => {
       const opts = optionsRef.current;
-      if (!opts.enabled) return;
+      if (!opts.enabled || !code || code === "Unidentified") return;
 
       const mod = !isMouse ? getModifierFromCode(code) : null;
       if (mod !== null) {
+        // Standalone modifier target (e.g. orbit = "Alt"): submit directly instead of latching
+        const standaloneModTarget = !hasAnyStickyModifier(stickyRef.current)
+          ? opts.expectedCombos.find(
+              (combo) =>
+                !combo.isMouse &&
+                getModifierFromCode(combo.code) === mod &&
+                (mod === "ctrl" || !combo.ctrl) &&
+                (mod === "shift" || !combo.shift) &&
+                (mod === "alt" || !combo.alt)
+            )
+          : undefined;
+
+        if (standaloneModTarget) {
+          opts.onInput({
+            code: standaloneModTarget.code,
+            isMouse: false,
+            ctrl: standaloneModTarget.ctrl,
+            shift: standaloneModTarget.shift,
+            alt: standaloneModTarget.alt,
+            timestamp: Date.now(),
+          });
+          return;
+        }
+
         const next = toggleStickyModifier(stickyRef.current, mod);
         stickyRef.current = next;
         setStickyModifiers(next);
@@ -214,7 +271,7 @@ export function usePracticeInput(
 
       // Desktop-only safe escape hatch for browser-reserved combos & side mouse buttons
       if (
-        inputModalityRef.current === "keyboard" &&
+        getDeviceSnapshot().inputModality === "keyboard" &&
         !hasAnyStickyModifier(stickyRef.current)
       ) {
         const conflictMatch = opts.expectedCombos.find((combo) => {
@@ -228,6 +285,7 @@ export function usePracticeInput(
           return (
             combo.browserConflict === "close-tab" ||
             combo.browserConflict === "switch-tab" ||
+            combo.browserConflict === "browser-shortcut" ||
             combo.browserConflict === "mouse-nav" ||
             combo.isMouse
           );
@@ -248,20 +306,25 @@ export function usePracticeInput(
       }
 
       // Standard path (and 100% of touch interactions): consume sticky modifiers & reset
+      const hadSticky = hasAnyStickyModifier(stickyRef.current);
       const { snapshot, nextState } = consumeStickyModifiers(stickyRef.current, {
         code,
         isMouse: Boolean(isMouse),
         mouseButton,
       });
-      stickyRef.current = nextState;
-      setStickyModifiers(nextState);
+      if (hadSticky) {
+        const cleanNext = hasAnyStickyModifier(nextState)
+          ? nextState
+          : EMPTY_STICKY_MODIFIERS;
+        stickyRef.current = cleanNext;
+        setStickyModifiers((prev) => (prev === cleanNext ? prev : cleanNext));
+      }
       opts.onInput(snapshot);
     },
     []
   );
 
   return {
-    pressedCodes,
     stickyModifiers,
     clearStickyModifiers,
     toggleModifier,
