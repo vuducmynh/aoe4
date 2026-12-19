@@ -175,7 +175,7 @@ export function ProfileDrawer({
             type="button"
             onClick={() => setTab("keys")}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
               tab === "keys"
                 ? "bg-amber-500 text-slate-950"
                 : "text-[var(--muted)] hover:bg-[var(--surface-secondary)]"
@@ -187,7 +187,7 @@ export function ProfileDrawer({
             type="button"
             onClick={() => setTab("rkp")}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
               tab === "rkp"
                 ? "bg-amber-500 text-slate-950"
                 : "text-[var(--muted)] hover:bg-[var(--surface-secondary)]"
@@ -235,7 +235,7 @@ export function ProfileDrawer({
                     type="button"
                     onClick={() => setFilterMode(t.id)}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                      "shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
                       filterMode === t.id
                         ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                         : "text-[var(--muted)] hover:text-[var(--foreground)]"

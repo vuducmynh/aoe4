@@ -388,7 +388,7 @@ function GridPracticeInner() {
                 aria-pressed={requirePrefix}
                 onClick={() => setRequirePrefix((v) => !v)}
                 className={cn(
-                  "inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer",
+                  "inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer",
                   requirePrefix
                     ? "border-amber-400/60 bg-amber-500/15 text-amber-500"
                     : "border-[var(--border)] bg-[var(--background)]/75 text-[var(--muted)]"

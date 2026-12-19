@@ -460,7 +460,7 @@ function SoloPracticeInner() {
                     restartSession();
                   }}
                   className={cn(
-                    "inline-flex h-full items-center rounded-md px-2 text-xs font-semibold leading-none cursor-pointer",
+                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none cursor-pointer",
                     sessionMode === "sprint20"
                       ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                       : "text-[var(--muted)]"
@@ -475,7 +475,7 @@ function SoloPracticeInner() {
                     setRoundFinished(false);
                   }}
                   className={cn(
-                    "inline-flex h-full items-center rounded-md px-2 text-xs font-semibold leading-none cursor-pointer",
+                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold leading-none cursor-pointer",
                     sessionMode === "endless"
                       ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                       : "text-[var(--muted)]"

@@ -411,7 +411,7 @@ function ComboPracticeInner() {
                   type="button"
                   onClick={() => setMode("single")}
                   className={cn(
-                    "inline-flex h-full items-center rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
+                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
                     mode === "single"
                       ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                       : "text-[var(--muted)]"
@@ -423,7 +423,7 @@ function ComboPracticeInner() {
                   type="button"
                   onClick={() => setMode("mix-all")}
                   className={cn(
-                    "inline-flex h-full items-center rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
+                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none cursor-pointer",
                     mode === "mix-all"
                       ? "bg-[var(--surface-tertiary)] text-[var(--foreground)]"
                       : "text-[var(--muted)]"
@@ -642,18 +642,23 @@ function ComboPracticeInner() {
         compact
       />
 
-      {/* Quick Combo Picker Grid below the fold */}
-      <div className="space-y-2.5 pt-2">
+      {/* Clearly Separated Below-the-Fold Combo Picker Catalog */}
+      <section className="mt-6 space-y-3 border-t border-[var(--border)]/70 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
-            {resolvedCombos.length} Combo Valdemar ({filteredList.length})
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">
+              Tất cả {resolvedCombos.length} Combo Valdemar ({filteredList.length})
+            </span>
+            <span className="hidden text-[11px] text-[var(--muted)]/80 sm:inline">
+              · Chọn bài để đẩy lên vùng tập ở trên
+            </span>
+          </div>
           <input
             type="text"
             value={comboSearch}
             onChange={(e) => setComboSearch(e.target.value)}
             placeholder="Tìm combo (proxy, delhi, 2tc, relic...)"
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none sm:w-64"
+            className="h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--foreground)] placeholder:text-[var(--muted)] focus:border-amber-400 focus:outline-none sm:w-64"
           />
         </div>
 
@@ -669,6 +674,7 @@ function ComboPracticeInner() {
                 onClick={() => {
                   setMode("single");
                   startCombo(combo.id);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 className={cn(
                   "flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer",
@@ -702,7 +708,7 @@ function ComboPracticeInner() {
             );
           })}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

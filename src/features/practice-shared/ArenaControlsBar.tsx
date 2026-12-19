@@ -77,7 +77,7 @@ export function ArenaControlsBar({
                   type="button"
                   onClick={() => onHintLevelChange(opt.id)}
                   className={cn(
-                    "inline-flex h-full items-center rounded-md px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer",
+                    "inline-flex h-full shrink-0 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold leading-none transition-colors cursor-pointer",
                     hintLevel === opt.id
                       ? "bg-amber-500 text-slate-950"
                       : "text-[var(--muted)] hover:text-[var(--foreground)]"
