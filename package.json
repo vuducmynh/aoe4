@@ -1,0 +1,41 @@
+{
+  "name": "aoe4-hotkey-master",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/stamp-version.mjs && next dev",
+    "build": "node scripts/stamp-version.mjs && next build && node scripts/build-sw.mjs",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test:domains": "node -e \"require('esbuild').buildSync({entryPoints:['src/domains/rkp/__tests__/parser.test.ts'],bundle:true,platform:'node',format:'cjs',outfile:'.next/domain-test.cjs',alias:{'@':'./src'}})\" && node --test .next/domain-test.cjs"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
+    "@hugeicons/core-free-icons": "^4.5.0",
+    "@hugeicons/react": "^1.1.11",
+    "@internationalized/date": "^3.12.4",
+    "framer-motion": "^12.38.0",
+    "idb": "^8.0.4",
+    "next": "^16.5.3",
+    "next-themes": "^0.4.6",
+    "react": "^19.3.1",
+    "react-aria": "^3.54.0",
+    "react-aria-components": "^1.23.0",
+    "react-dom": "^19.3.1",
+    "serwist": "^9.6.0"
+  },
+  "devDependencies": {
+    "@serwist/build": "^9.6.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "esbuild": "^0.25.0",
+    "eslint": "^9.35.0",
+    "eslint-config-next": "^16.5.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.0"
+  }
+}

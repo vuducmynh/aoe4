@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Generated PWA artifacts (rebuilt cleanly on every build)
+public/sw.js
+public/sw.js.map
+public/swe-worker-*.js
+
+# Misc
+.DS_Store
+*.pem
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
