@@ -13,6 +13,7 @@ import {
 import { Button } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  ArrowShrinkIcon,
   BookOpen01Icon,
   Download01Icon,
   FlashIcon,
@@ -33,6 +34,7 @@ import {
 } from "./AppProvider";
 import { QuickSearchModal } from "./QuickSearchModal";
 import { useDeviceProfile } from "@/features/device/useDeviceProfile";
+import { useKeyboardLock } from "@/features/practice-shared/useKeyboardLock";
 import { ProfileDrawer } from "@/features/profile-manager/ProfileDrawer";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { BrandEmblem } from "@/shared/ui/BrandEmblem";
@@ -135,6 +137,37 @@ function ThemeToggle() {
           strokeWidth={1.8}
         />
       </Button>
+    </AppTooltip>
+  );
+}
+
+function FullscreenExitButton() {
+  const { isFullscreen, isLocked, exitFullscreen } = useKeyboardLock();
+  if (!isFullscreen) return null;
+
+  return (
+    <AppTooltip
+      content={
+        isLocked
+          ? "Đang Toàn màn hình & khóa phím — bấm hoặc nhấn Esc để thoát"
+          : "Thoát chế độ Toàn màn hình (Esc)"
+      }
+    >
+      <button
+        type="button"
+        onClick={() => void exitFullscreen()}
+        aria-label="Thoát toàn màn hình"
+        className={cn(
+          "touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+          isLocked
+            ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-700 hover:bg-emerald-500/30 dark:text-emerald-300"
+            : "border-amber-400/70 bg-amber-500/20 text-amber-700 hover:bg-amber-500/30 dark:text-amber-300"
+        )}
+      >
+        <HugeiconsIcon icon={ArrowShrinkIcon} size={14} strokeWidth={2.2} />
+        <span className="hidden sm:inline">Thoát toàn màn hình</span>
+        <span className="sm:hidden">Thoát</span>
+      </button>
     </AppTooltip>
   );
 }
@@ -258,6 +291,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           {/* Right: Compact Utility Icons with Tooltips */}
           <div className="flex shrink-0 items-center gap-1.5">
+            <FullscreenExitButton />
+
             {!pwa.isOnline && (
               <AppTooltip content="Đang hoạt động ngoại tuyến (Offline)">
                 <span className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 text-[11px] font-bold text-amber-600 dark:text-amber-400">

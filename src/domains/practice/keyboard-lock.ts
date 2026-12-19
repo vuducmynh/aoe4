@@ -21,7 +21,6 @@ const AOE4_LOCK_KEYS = [
   "Backquote",
   "PageUp",
   "PageDown",
-  "Escape",
   "F1",
   "F2",
   "F3",
@@ -43,8 +42,8 @@ export function supportsKeyboardLock(): boolean {
 }
 
 /**
- * Enters Fullscreen + locks browser-reserved keys (Ctrl+W, Ctrl+Tab, F1-F6, Escape)
- * using the Chromium Keyboard Lock API — essential for practicing AOE4 hotkeys cleanly.
+ * Enters Fullscreen + locks browser-reserved keys (Ctrl+W, Ctrl+Tab, F1-F12)
+ * using the Chromium Keyboard Lock API — leaving Escape free to exit fullscreen cleanly.
  */
 export async function enableArenaKeyboardLock(): Promise<{
   fullscreen: boolean;
@@ -59,13 +58,21 @@ export async function enableArenaKeyboardLock(): Promise<{
   try {
     if (!fullscreen && document.documentElement.requestFullscreen) {
       await document.documentElement.requestFullscreen();
-      fullscreen = true;
+      fullscreen = Boolean(document.fullscreenElement);
     }
   } catch {
     return {
       fullscreen: false,
       locked: false,
       reason: "Trình duyệt chặn vào chế độ Toàn màn hình.",
+    };
+  }
+
+  if (!fullscreen) {
+    return {
+      fullscreen: false,
+      locked: false,
+      reason: "Trình duyệt không cho phép bật Toàn màn hình ở cửa sổ này.",
     };
   }
 

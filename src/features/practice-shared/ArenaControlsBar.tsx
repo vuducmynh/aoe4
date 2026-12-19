@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
+  ArrowShrinkIcon,
   FullScreenIcon,
-  SquareLock02Icon,
   Target01Icon,
 } from "@hugeicons/core-free-icons";
 import type { HintLevel } from "@/domains/practice";
@@ -43,9 +43,11 @@ export function ArenaControlsBar({
   rightSlot,
 }: ArenaControlsBarProps) {
   const device = useDeviceProfile();
-  const { isLocked, lockNotice, toggleKeyboardLock } = useKeyboardLock();
+  const { isFullscreen, isLocked, lockNotice, toggleKeyboardLock, exitFullscreen } =
+    useKeyboardLock();
 
   const canLock = showKeyboardLock && device.canUseKeyboardLock;
+  const showFullscreenControl = canLock || isFullscreen;
   const showConflictAlert =
     canLock &&
     !isLocked &&
@@ -113,31 +115,36 @@ export function ArenaControlsBar({
             </AppTooltip>
           )}
 
-          {canLock && (
+          {showFullscreenControl && (
             <AppTooltip
               content={
-                isLocked
-                  ? "Đang khóa phím trình duyệt (Bấm để thoát Fullscreen)"
-                  : "Bật Fullscreen & khóa phím trình duyệt (chặn Ctrl+W đóng tab, F1–F6)"
+                isFullscreen
+                  ? isLocked
+                    ? "Đang toàn màn hình & khóa phím trình duyệt — bấm hoặc nhấn Esc để thoát"
+                    : "Đang toàn màn hình — bấm hoặc nhấn Esc để thoát"
+                  : "Bật Toàn màn hình & khóa phím trình duyệt (chặn Ctrl+W đóng tab, F1–F12)"
               }
             >
               <button
                 type="button"
-                aria-label="Khóa phím trình duyệt"
-                aria-pressed={isLocked}
+                aria-label={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình & khóa phím"}
+                aria-pressed={isFullscreen}
                 onClick={() => void toggleKeyboardLock()}
                 className={cn(
-                  "touch-key inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-                  isLocked
-                    ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                    : "border-border bg-background/70 text-muted hover:border-amber-400/50 hover:text-foreground"
+                  "touch-key inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold leading-none transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  isFullscreen
+                    ? isLocked
+                      ? "border-emerald-400/70 bg-emerald-500/20 px-2.5 text-emerald-700 hover:bg-emerald-500/30 dark:text-emerald-300"
+                      : "border-amber-400/70 bg-amber-500/20 px-2.5 text-amber-700 hover:bg-amber-500/30 dark:text-amber-300"
+                    : "w-8 border-border bg-background/70 text-muted hover:border-amber-400/50 hover:text-foreground"
                 )}
               >
                 <HugeiconsIcon
-                  icon={isLocked ? SquareLock02Icon : FullScreenIcon}
+                  icon={isFullscreen ? ArrowShrinkIcon : FullScreenIcon}
                   size={15}
                   strokeWidth={2}
                 />
+                {isFullscreen && <span>Thoát</span>}
               </button>
             </AppTooltip>
           )}
@@ -145,14 +152,25 @@ export function ArenaControlsBar({
       </div>
 
       {/* Keyboard lock failure notice when browser rejects navigator.keyboard.lock() */}
-      {canLock && lockNotice && !isLocked && (
+      {(canLock || isFullscreen) && lockNotice && !isLocked && (
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+          className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
         >
-          <HugeiconsIcon icon={Alert02Icon} size={14} className="shrink-0 text-amber-500" />
-          <span>{lockNotice}</span>
+          <span className="inline-flex items-center gap-2">
+            <HugeiconsIcon icon={Alert02Icon} size={14} className="shrink-0 text-amber-500" />
+            <span>{lockNotice}</span>
+          </span>
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => void exitFullscreen()}
+              className="shrink-0 whitespace-nowrap font-bold text-amber-700 underline cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-300"
+            >
+              Thoát toàn màn hình
+            </button>
+          )}
         </div>
       )}
 
