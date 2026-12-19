@@ -52,6 +52,11 @@ async function main() {
   }
   walk(nextStaticDir, "/_next/static");
 
+  const valdyProfilePath = path.join(root, "public", "profiles", "Valdy.rkp");
+  if (!fs.existsSync(valdyProfilePath) || fs.statSync(valdyProfilePath).size === 0) {
+    throw new Error("[build-sw] Missing or empty public/profiles/Valdy.rkp required for offline download.");
+  }
+
   // Inject manifest into bundled SW, automatically hashing all files in public/assets, public/icons, public/profiles
   const { count, size, warnings } = await injectManifest({
     swSrc: swTemp,
@@ -66,6 +71,11 @@ async function main() {
     additionalPrecacheEntries: additionalEntries,
     maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
   });
+
+  const builtSwContent = fs.readFileSync(swOut, "utf8");
+  if (!builtSwContent.includes("profiles/Valdy.rkp")) {
+    throw new Error("[build-sw] Built public/sw.js failed to precache profiles/Valdy.rkp.");
+  }
 
   if (warnings.length > 0) {
     console.warn("[build-sw] Warnings:", warnings);

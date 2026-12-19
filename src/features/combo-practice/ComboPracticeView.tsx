@@ -119,6 +119,15 @@ function ComboPracticeInner() {
     [resolvedCombos]
   );
 
+  const unboundComboCount = resolvedCombos.length - playableCombos.length;
+  const requestedUnboundCombo = useMemo(
+    () =>
+      initialId
+        ? resolvedCombos.find((c) => c.id === initialId && c.hasUnboundStep)
+        : undefined,
+    [initialId, resolvedCombos]
+  );
+
   const [mode, setMode] = useState<ComboMode>(
     initialMode === "mix" ? "mix-all" : "single"
   );
@@ -284,7 +293,9 @@ function ComboPracticeInner() {
     (snapshot: InputSnapshot) => {
       if (
         !activeCombo ||
+        activeCombo.hasUnboundStep ||
         !currentStep ||
+        currentStep.combos.length === 0 ||
         transitioningRef.current ||
         status === "completed"
       ) {
@@ -430,7 +441,12 @@ function ComboPracticeInner() {
 
   const { stickyModifiers, clearStickyModifiers, handleVirtualKeyClick } =
     usePracticeInput({
-      enabled: Boolean(activeCombo && currentStep),
+      enabled: Boolean(
+        activeCombo &&
+          !activeCombo.hasUnboundStep &&
+          currentStep &&
+          currentStep.combos.length > 0
+      ),
       expectedCombos,
       onInput: handleInput,
       onArrowRight,
@@ -656,7 +672,7 @@ function ComboPracticeInner() {
             Hãy khôi phục Valdy.rkp mặc định hoặc nạp tệp khác.
           </p>
           <Link
-            href="/?drawer=profile"
+            href="/combo?drawer=profile"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} />
@@ -664,7 +680,22 @@ function ComboPracticeInner() {
           </Link>
         </div>
       ) : (
-        <ArenaStage
+        <>
+          {requestedUnboundCombo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+              <span>
+                <strong>{requestedUnboundCombo.titleVi}</strong> đang thiếu phím
+                trong hồ sơ hiện tại — đã chuyển sang bài khả dụng.
+              </span>
+              <Link
+                href="/combo?drawer=profile"
+                className="shrink-0 font-bold underline hover:text-amber-500"
+              >
+                Đổi hồ sơ
+              </Link>
+            </div>
+          )}
+          <ArenaStage
           tone={stageTone}
           iconSrc={activeCombo.heroIcon}
           iconAlt={activeCombo.titleVi}
@@ -752,6 +783,7 @@ function ComboPracticeInner() {
             revealAllSteps={revealAllSteps}
           />
         </ArenaStage>
+        </>
       )}
 
       {/* Responsive Keyboard / Touch Surface */}
@@ -774,10 +806,15 @@ function ComboPracticeInner() {
       {/* Clearly Separated Below-the-Fold Combo Picker Catalog */}
       <section className="mt-6 space-y-3 border-t border-border/70 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-muted">
               Tất cả {resolvedCombos.length} Combo Valdemar ({filteredList.length})
             </span>
+            {unboundComboCount > 0 && (
+              <span className="rounded-md border border-rose-400/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+                {unboundComboCount} thiếu phím trong hồ sơ
+              </span>
+            )}
             <span className="hidden text-[11px] text-muted/80 sm:inline">
               · Chọn bài để đẩy lên vùng tập ở trên
             </span>
@@ -798,6 +835,9 @@ function ComboPracticeInner() {
             const stepChainText = combo.steps
               .map((s) => s.primary?.shortLabel ?? "?")
               .join(" → ");
+            const missingStepLabels = combo.hasUnboundStep
+              ? combo.steps.filter((s) => s.isUnbound).map((s) => s.labelVi)
+              : [];
             return (
               <AppTooltip
                 key={combo.id}
@@ -820,7 +860,7 @@ function ComboPracticeInner() {
                     </div>
                     {combo.hasUnboundStep ? (
                       <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-rose-500">
-                        Không thể luyện vì có bước chưa được gán phím trong hồ sơ .rkp hiện tại.
+                        Thiếu phím trong hồ sơ: {missingStepLabels.join(", ")}
                       </p>
                     ) : (
                       combo.proTipVi && (
@@ -866,7 +906,7 @@ function ComboPracticeInner() {
                     </div>
                     {combo.hasUnboundStep ? (
                       <span className="shrink-0 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-500">
-                        Thiếu phím
+                        Thiếu phím trong hồ sơ
                       </span>
                     ) : best !== undefined ? (
                       <span className="shrink-0 font-mono text-[10px] font-semibold text-emerald-500">
@@ -892,10 +932,19 @@ function ComboPracticeInner() {
   );
 }
 
+function ComboPracticeRouter() {
+  const { activeProfileId, activeProfile } = useProfile();
+  return (
+    <ComboPracticeInner
+      key={`${activeProfileId}|${activeProfile.parsedAt}`}
+    />
+  );
+}
+
 export function ComboPracticeView() {
   return (
     <ViewSuspense label="Đang tải bài luyện Combo...">
-      <ComboPracticeInner />
+      <ComboPracticeRouter />
     </ViewSuspense>
   );
 }

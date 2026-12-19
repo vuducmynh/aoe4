@@ -20,10 +20,12 @@ import {
   FireIcon,
   Infinity01Icon,
   RefreshIcon,
+  SlidersHorizontalIcon,
   TrophyIcon,
 } from "@hugeicons/core-free-icons";
 import {
   COMMANDS_CATALOG,
+  getCommandMeta,
   type HotkeyCommandMeta,
   type TacticalCategoryId,
 } from "@/domains/aoe4";
@@ -137,11 +139,25 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
 
   const allActivePool = useMemo<SoloTarget[]>(() => {
     const list: SoloTarget[] = [];
+    const seen = new Set<string>();
     for (const meta of Object.values(COMMANDS_CATALOG)) {
+      seen.add(meta.command);
       if (excludedSet.has(meta.command)) continue;
       const combos = resolveCommandCombos(activeProfile, meta.command);
       if (combos.length === 0) continue;
       list.push({ id: meta.command, meta, combos, primary: combos[0] });
+    }
+    for (const [cmdId, binding] of Object.entries(activeProfile.commandMap)) {
+      if (seen.has(cmdId)) continue;
+      if (excludedSet.has(cmdId)) continue;
+      if (binding.combos.length === 0) continue;
+      const meta = getCommandMeta(cmdId, binding.group);
+      list.push({
+        id: cmdId,
+        meta,
+        combos: binding.combos,
+        primary: binding.combos[0],
+      });
     }
     return list;
   }, [activeProfile, excludedSet]);
@@ -217,6 +233,17 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
           searchTerms: [g.subtitleVi],
         });
       }
+    }
+    const extraCount = allActivePool.filter(
+      (x) => x.meta.category === "utility-excluded"
+    ).length;
+    if (extraCount > 0) {
+      opts.push({
+        id: "utility-excluded",
+        label: "Phím bổ sung (.rkp)",
+        badge: `${extraCount}`,
+        searchTerms: ["bo sung", "extra", "rkp", "custom"],
+      });
     }
     return opts;
   }, [allActivePool, weakCount]);
@@ -783,7 +810,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {sessionStats.slowest.map((s, idx) => {
-              const meta = COMMANDS_CATALOG[s.targetId];
+              const meta = getCommandMeta(s.targetId);
               return (
                 <AppTooltip
                   key={`${s.targetId}-${idx}`}
@@ -844,11 +871,25 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
           </div>
         </div>
       ) : !currentTarget ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center">
-          <p className="font-semibold">Không có phím nào đang bật trong nhóm này.</p>
-          <Button size="sm" variant="primary" onPress={() => restartSession("all")}>
-            Về tất cả phím
-          </Button>
+        <div className="mx-auto my-auto flex max-w-md flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-surface/80 px-6 py-10 text-center">
+          <p className="text-sm font-bold text-foreground">
+            {allActivePool.length === 0
+              ? "Không có phím nào đang bật trong hồ sơ .rkp này."
+              : "Nhóm này chưa có phím nào được gán hoặc đang bật."}
+          </p>
+          {allActivePool.length === 0 ? (
+            <Link
+              href="/?drawer=profile"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} />
+              Mở hồ sơ .rkp
+            </Link>
+          ) : (
+            <Button size="sm" variant="primary" onPress={() => restartSession("all")}>
+              Về tất cả phím ({allActivePool.length})
+            </Button>
+          )}
         </div>
       ) : (
         <ArenaStage
@@ -955,9 +996,11 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
                     targetCombo={currentTarget.primary}
                     isTouch={isTouch}
                   />
-                  <p className="max-w-lg text-xs text-muted">
-                    {currentTarget.meta.valdemarNoteVi}
-                  </p>
+                  {currentTarget.meta.valdemarNoteVi && (
+                    <p className="max-w-lg text-xs text-muted">
+                      {currentTarget.meta.valdemarNoteVi}
+                    </p>
+                  )}
                   {missCountOnCurrent >= 2 && (
                     <p className="text-[11px] font-medium text-amber-500">
                       {isTouch ? (
@@ -1026,9 +1069,10 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
 function SoloPracticeRouter() {
   const searchParams = useSearchParams();
   const focusParam = searchParams.get("focus");
+  const { activeProfileId, activeProfile } = useProfile();
   return (
     <SoloPracticeInner
-      key={focusParam ?? "default"}
+      key={`${focusParam ?? "default"}|${activeProfileId}|${activeProfile.parsedAt}`}
       focusParam={focusParam}
     />
   );

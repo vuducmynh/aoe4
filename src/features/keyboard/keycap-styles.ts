@@ -37,6 +37,9 @@ export interface KeycapStateStyleParams {
   isCorrect: boolean;
   isPressed: boolean;
   dimTargetHint: boolean;
+  isFreeKey?: boolean;
+  isDimmedKey?: boolean;
+  isSelectedKey?: boolean;
   idleOverrideClass?: string;
 }
 
@@ -45,7 +48,7 @@ export interface KeycapStateStyleParams {
  * Tactical Touch Pad, and Gaming Mouse buttons.
  *
  * Priority order:
- *   isWrong > active isMainTarget > isLatched > isModTarget > past isCorrect > isPressed > baseZone
+ *   isWrong > active isMainTarget > isLatched > isModTarget > past isCorrect > isPressed > freeKeys > baseZone
  * Keeping active `isMainTarget` above past `isCorrect` ensures repeated keys
  * in multi-step combos (e.g. `5 -> Q -> 5`) visibly highlight as the next target.
  */
@@ -59,6 +62,9 @@ export function resolveKeycapStateClasses({
   isCorrect,
   isPressed,
   dimTargetHint,
+  isFreeKey = false,
+  isDimmedKey = false,
+  isSelectedKey = false,
   idleOverrideClass,
 }: KeycapStateStyleParams): string {
   if (isWrong) {
@@ -82,6 +88,17 @@ export function resolveKeycapStateClasses({
   }
   if (isPressed) {
     return "border-sky-400 bg-sky-500/30 text-foreground ring-1 ring-sky-400/60";
+  }
+  if (isSelectedKey) {
+    return isFreeKey
+      ? "border-emerald-400 bg-emerald-500/30 text-emerald-950 dark:text-emerald-50 ring-2 ring-emerald-400 shadow-[0_0_14px_rgba(16,185,129,0.4)] font-bold z-10"
+      : "border-amber-400/85 bg-amber-500/20 text-foreground ring-2 ring-amber-400/80 font-bold z-10";
+  }
+  if (isFreeKey) {
+    return "border-emerald-400/75 bg-emerald-500/18 text-emerald-700 dark:text-emerald-200";
+  }
+  if (isDimmedKey) {
+    return "border-border/55 bg-surface/55 text-muted/70 opacity-75 hover:opacity-100 hover:border-border";
   }
   if (idleOverrideClass) {
     return idleOverrideClass;

@@ -8,11 +8,18 @@ import {
   useState,
   type FocusEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { COMMANDS_CATALOG } from "@/domains/aoe4";
 import type { KeyboardSurfaceKind } from "@/domains/device";
 import type { StickyModifierState } from "@/domains/practice";
-import { formatCodeForFeedback, type NormalizedKeyCombo } from "@/domains/rkp";
+import {
+  deriveProfileKeyboardOverlay,
+  formatCodeForFeedback,
+  type KeyOccupancyEntry,
+  type NormalizedKeyCombo,
+  type ProfileKeyboardOverlay,
+} from "@/domains/rkp";
 import { useProfile } from "@/features/app-shell/AppProvider";
 import { useHasHover } from "@/features/device/useDeviceProfile";
 import { useIsKeyPressed } from "@/features/practice-shared/pressed-keys-store";
@@ -99,6 +106,96 @@ const SPECIAL_KEY_FULL_NAMES: Readonly<Record<string, string>> = {
   MetaLeft: "Phím Windows",
 };
 
+const CUSTOM_ZONE_LEGEND: ReadonlyArray<{
+  zone: ValdemarKeyZone;
+  labelVi: string;
+  dotClass: string;
+}> = [
+  { zone: "left-army", labelVi: "Quân & Nhóm", dotClass: "bg-sky-400" },
+  { zone: "center-tc", labelVi: "Nhà chính", dotClass: "bg-amber-400" },
+  { zone: "right-prod", labelVi: "Nhà sản xuất", dotClass: "bg-orange-400" },
+  { zone: "top-fkeys", labelVi: "Vĩ mô", dotClass: "bg-violet-400" },
+  { zone: "left-ctrl", labelVi: "Kinh tế & Ctrl", dotClass: "bg-emerald-400" },
+  { zone: "thumb-utility", labelVi: "Tiện ích", dotClass: "bg-rose-400" },
+];
+
+const CUSTOM_COMPACT_ZONE_LEGEND: ReadonlyArray<{
+  zone: ValdemarKeyZone;
+  labelVi: string;
+  dotClass: string;
+}> = [
+  { zone: "left-army", labelVi: "Quân", dotClass: "bg-sky-400" },
+  { zone: "center-tc", labelVi: "TC", dotClass: "bg-amber-400" },
+  { zone: "right-prod", labelVi: "Nhà SX", dotClass: "bg-orange-400" },
+  { zone: "top-fkeys", labelVi: "Vĩ mô", dotClass: "bg-violet-400" },
+  { zone: "left-ctrl", labelVi: "Ctrl", dotClass: "bg-emerald-400" },
+  { zone: "thumb-utility", labelVi: "Tiện ích", dotClass: "bg-rose-400" },
+];
+
+function renderFreeKeyTooltipContent(entry: KeyOccupancyEntry): ReactNode {
+  if (entry.status === "free") {
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-2.5">
+          <span className="min-w-0 font-bold leading-snug text-emerald-600 dark:text-emerald-300">
+            {entry.comboLabel} · Phím trống
+          </span>
+          <span className="shrink-0 whitespace-nowrap rounded border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-emerald-700 dark:text-emerald-300">
+            Trống
+          </span>
+        </div>
+        {entry.replayOccupants.length > 0 && (
+          <div className="text-[11px] font-normal leading-snug text-muted">
+            Chỉ dùng ở Replay:{" "}
+            {entry.replayOccupants.map((r) => r.shortVi).join(", ")}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const first = entry.occupants[0];
+  const extra = entry.occupants.slice(1);
+  const extraReplay = entry.replayOccupants.filter(
+    (r) => !entry.occupants.some((o) => o.commandId === r.commandId)
+  );
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-start justify-between gap-2.5">
+        <span className="min-w-0 font-bold leading-snug">
+          {first
+            ? `${first.shortVi}${first.combo.doubleTap ? " (×2)" : ""}`
+            : "Đã gán"}
+        </span>
+        <kbd className="mt-0.5 shrink-0 whitespace-nowrap rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-amber-700 dark:text-amber-300">
+          {entry.comboLabel}
+        </kbd>
+      </div>
+      {first && first.nameVi !== first.shortVi && (
+        <div className="text-[11px] font-normal leading-snug text-muted">
+          {first.nameVi}
+        </div>
+      )}
+      {extra.length > 0 && (
+        <div className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
+          Cũng dùng:{" "}
+          {extra
+            .slice(0, 3)
+            .map((o) => `${o.shortVi}${o.combo.doubleTap ? " (×2)" : ""}`)
+            .join(" · ")}
+          {extra.length > 3 ? ` (+${extra.length - 3})` : ""}
+        </div>
+      )}
+      {extraReplay.length > 0 && (
+        <div className="text-[10px] font-normal leading-snug text-muted/85">
+          Replay: {extraReplay.map((r) => r.shortVi).join(", ")}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type TooltipHorizontalAlign = "left" | "center" | "right";
 type TooltipVerticalPlacement = "top" | "bottom";
 
@@ -129,6 +226,14 @@ export interface KeyboardHighlightConfig {
   compact?: boolean;
   latchedModifiers?: StickyModifierState;
   surfaceMode?: KeyboardSurfaceKind;
+  /** Activates Free Keys visualization & rich free/bound hover tooltips */
+  freeKeyOccupancy?: Readonly<Record<string, KeyOccupancyEntry>>;
+  /** Keys matching active Free Keys filter (lit emerald) */
+  freeKeyHighlightCodes?: ReadonlySet<string>;
+  /** Keys dimmed in Free Keys mode (bound or non-matching) */
+  freeKeyDimCodes?: ReadonlySet<string>;
+  /** Currently inspected/selected physical key code in Free Keys mode */
+  selectedKeyCode?: string | null;
 }
 
 type MouseCode = "MouseX2" | "MouseX1" | "MouseMiddle";
@@ -139,7 +244,8 @@ interface MouseKeyButtonProps {
   mouseButton: number;
   label: string;
   subHint?: string;
-  tooltip?: string;
+  ariaLabel?: string;
+  tooltip?: ReactNode;
   idleClass: string;
   layout: "sculpted-side" | "sculpted-wheel" | "compact-strip";
   isCorrect: boolean;
@@ -148,6 +254,9 @@ interface MouseKeyButtonProps {
   isDoubleTap: boolean;
   dimTargetHint: boolean;
   showValdemarHints: boolean;
+  isFreeKey?: boolean;
+  isDimmedKey?: boolean;
+  isSelectedKey?: boolean;
   badges?: readonly number[];
   onKeyClick?: (code: string, isMouse?: boolean, mouseButton?: number) => void;
 }
@@ -157,6 +266,7 @@ const MouseKeyButton = memo(function MouseKeyButton({
   mouseButton,
   label,
   subHint,
+  ariaLabel,
   tooltip,
   idleClass,
   layout,
@@ -166,6 +276,9 @@ const MouseKeyButton = memo(function MouseKeyButton({
   isDoubleTap,
   dimTargetHint,
   showValdemarHints,
+  isFreeKey = false,
+  isDimmedKey = false,
+  isSelectedKey = false,
   badges,
   onKeyClick,
 }: MouseKeyButtonProps) {
@@ -202,6 +315,9 @@ const MouseKeyButton = memo(function MouseKeyButton({
     isCorrect,
     isPressed,
     dimTargetHint,
+    isFreeKey,
+    isDimmedKey,
+    isSelectedKey,
     idleOverrideClass: idleClass,
   });
 
@@ -209,7 +325,7 @@ const MouseKeyButton = memo(function MouseKeyButton({
     layout === "sculpted-wheel" ? (
       <button
         type="button"
-        aria-label={tooltip ?? label}
+        aria-label={ariaLabel ?? (typeof tooltip === "string" ? tooltip : label)}
         data-key-code={code}
         data-pressed={isPressed ? "true" : "false"}
         onPointerDown={handlePointerDown}
@@ -231,6 +347,7 @@ const MouseKeyButton = memo(function MouseKeyButton({
     ) : layout === "sculpted-side" ? (
       <button
         type="button"
+        aria-label={ariaLabel}
         data-key-code={code}
         data-pressed={isPressed ? "true" : "false"}
         onPointerDown={handlePointerDown}
@@ -252,7 +369,7 @@ const MouseKeyButton = memo(function MouseKeyButton({
         {showValdemarHints && subHint && (
           <span
             className={cn(
-              "text-[8px] font-medium",
+              "max-w-full truncate text-[8px] font-medium",
               isTarget && !dimTargetHint
                 ? "text-slate-900/90"
                 : isWrong || isCorrect
@@ -267,6 +384,7 @@ const MouseKeyButton = memo(function MouseKeyButton({
     ) : (
       <button
         type="button"
+        aria-label={ariaLabel}
         data-key-code={code}
         data-pressed={isPressed ? "true" : "false"}
         onPointerDown={handlePointerDown}
@@ -288,8 +406,21 @@ const MouseKeyButton = memo(function MouseKeyButton({
       </button>
     );
 
-  if (tooltip && layout !== "compact-strip") {
-    return <AppTooltip content={tooltip}>{button}</AppTooltip>;
+  if (tooltip) {
+    return (
+      <AppTooltip
+        content={tooltip}
+        triggerClassName={
+          layout === "sculpted-side"
+            ? "block w-full"
+            : layout === "sculpted-wheel"
+              ? "mx-auto flex"
+              : "inline-flex"
+        }
+      >
+        {button}
+      </AppTooltip>
+    );
   }
   return button;
 });
@@ -311,14 +442,17 @@ interface CompactExtraKeysProps {
   doubleTapTarget: ReadonlySet<string>;
   latchedModifiers?: StickyModifierState;
   customHints?: Readonly<Record<string, string>>;
+  profileOverlay: ProfileKeyboardOverlay | null;
   dimTargetHint: boolean;
   showZoneColors: boolean;
+  isFreeMode: boolean;
+  freeKeyHighlightCodes?: ReadonlySet<string>;
+  selectedKeyCode?: string | null;
   onKeyClick?: (code: string, isMouse?: boolean, mouseButton?: number) => void;
 }
 
 /**
- * Isolated subcomponent mounted ONLY on `ansi-compact` Layer 2 so Desktop, Tablet,
- * and Phone Layer 1 never subscribe to `useProfile()`.
+ * Isolated subcomponent mounted ONLY on `ansi-compact` Layer 2.
  * Surfaces any custom `.rkp` bindings (e.g. Numpad0..9) not present on the 87-key TKL ANSI surface.
  */
 const CompactExtraKeys = memo(function CompactExtraKeys({
@@ -331,8 +465,12 @@ const CompactExtraKeys = memo(function CompactExtraKeys({
   doubleTapTarget,
   latchedModifiers,
   customHints,
+  profileOverlay,
   dimTargetHint,
   showZoneColors,
+  isFreeMode,
+  freeKeyHighlightCodes,
+  selectedKeyCode,
   onKeyClick,
 }: CompactExtraKeysProps) {
   const { activeProfile, excludedSet } = useProfile();
@@ -353,11 +491,14 @@ const CompactExtraKeys = memo(function CompactExtraKeys({
         return;
       }
       const known = KEYBOARD_KEY_LOOKUP.get(code);
+      const overlay = profileOverlay?.[code];
       collected.set(code, {
         code,
         label: known?.label ?? formatCodeForFeedback({ code }),
-        zone: known?.zone ?? "neutral",
-        valdemarHint: known?.valdemarHint,
+        zone: profileOverlay ? (overlay?.zone ?? "neutral") : (known?.zone ?? "neutral"),
+        valdemarHint: profileOverlay
+          ? (overlay?.shortHint || undefined)
+          : known?.valdemarHint,
       });
     };
 
@@ -377,7 +518,7 @@ const CompactExtraKeys = memo(function CompactExtraKeys({
     }
 
     return Array.from(collected.values());
-  }, [activeProfile.commandMap, excludedSet, stepBadges, targetCombos]);
+  }, [activeProfile.commandMap, excludedSet, profileOverlay, stepBadges, targetCombos]);
 
   if (extraKeys.length === 0) return null;
 
@@ -406,6 +547,9 @@ const CompactExtraKeys = memo(function CompactExtraKeys({
             dimTargetHint={dimTargetHint}
             showZoneColors={showZoneColors}
             showValdemarHints={false}
+            isFreeKey={Boolean(freeKeyHighlightCodes?.has(spec.code))}
+            isDimmedKey={isFreeMode && !freeKeyHighlightCodes?.has(spec.code)}
+            isSelectedKey={selectedKeyCode === spec.code}
             onKeyClick={onKeyClick}
           />
         ))}
@@ -413,6 +557,16 @@ const CompactExtraKeys = memo(function CompactExtraKeys({
     </div>
   );
 });
+
+interface MouseDisplaySpec {
+  subHint?: string;
+  tooltip?: ReactNode;
+  ariaLabel: string;
+  idleClassDesktop: string;
+  idleClassCompact: string;
+  compactTabletLabel: string;
+  compactPhoneLabel: string;
+}
 
 export const InteractiveKeyboard = memo(function InteractiveKeyboard({
   targetCombos,
@@ -428,10 +582,36 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
   compact = false,
   latchedModifiers,
   surfaceMode = "tkl-desktop",
+  freeKeyOccupancy,
+  freeKeyHighlightCodes,
+  freeKeyDimCodes,
+  selectedKeyCode,
 }: KeyboardHighlightConfig) {
   const hasHover = useHasHover();
+  const { activeProfile, isCustomProfile } = useProfile();
   const kbContainerRef = useRef<HTMLDivElement | null>(null);
   const [hoveredKey, setHoveredKey] = useState<HoveredKeyPreview | null>(null);
+
+  const isFreeMode = Boolean(freeKeyOccupancy);
+
+  const profileOverlay = useMemo(
+    () => deriveProfileKeyboardOverlay(activeProfile, isCustomProfile),
+    [activeProfile, isCustomProfile]
+  );
+
+  const overlayHasCtrl = useMemo(
+    () =>
+      Boolean(
+        profileOverlay &&
+          Object.values(profileOverlay).some((entry) => entry.requiresCtrl)
+      ),
+    [profileOverlay]
+  );
+
+  const activeZoneLegend = isCustomProfile ? CUSTOM_ZONE_LEGEND : ZONE_LEGEND;
+  const activeCompactZoneLegend = isCustomProfile
+    ? CUSTOM_COMPACT_ZONE_LEGEND
+    : COMPACT_ZONE_LEGEND;
 
   const inspectKeyElement = useCallback(
     (el: HTMLElement | null) => {
@@ -446,14 +626,22 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       }
       const label = el.dataset.keyLabel ?? code;
       const hint = el.dataset.keyHint;
-      const hasRichValdemar =
+      const hasFreeEntry = Boolean(freeKeyOccupancy?.[code]);
+      const hasRichHint =
+        !isFreeMode &&
         showValdemarHints &&
-        (Boolean(hint) || Boolean(VALDEMAR_KEY_COMMAND_MAP[code] && COMMANDS_CATALOG[VALDEMAR_KEY_COMMAND_MAP[code].commandId]));
+        (Boolean(hint) ||
+          (profileOverlay
+            ? Boolean(profileOverlay[code])
+            : Boolean(
+                VALDEMAR_KEY_COMMAND_MAP[code] &&
+                  COMMANDS_CATALOG[VALDEMAR_KEY_COMMAND_MAP[code].commandId]
+              )));
       const hasSpecialName = Boolean(SPECIAL_KEY_FULL_NAMES[code]);
 
       // In practice/hide modes (showValdemarHints=false), only show physical names for abbreviated special keys
       // so we never spoil hidden hotkey answers or clutter fast drills.
-      if (!hasRichValdemar && !hasSpecialName) {
+      if (!hasFreeEntry && !hasRichHint && !hasSpecialName) {
         setHoveredKey(null);
         return;
       }
@@ -504,7 +692,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             }
       );
     },
-    [hasHover, showValdemarHints]
+    [freeKeyOccupancy, hasHover, isFreeMode, profileOverlay, showValdemarHints]
   );
 
   const handleKbPointerOver = useCallback(
@@ -546,32 +734,6 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
   const hoveredTooltipNode = useMemo(() => {
     if (!hasHover || !hoveredKey) return null;
-    const mapping = showValdemarHints
-      ? VALDEMAR_KEY_COMMAND_MAP[hoveredKey.code]
-      : undefined;
-    const catalogMeta = mapping ? COMMANDS_CATALOG[mapping.commandId] : undefined;
-    const customHint = showValdemarHints ? customHints?.[hoveredKey.code] : undefined;
-
-    let badgeLabel = hoveredKey.label;
-    let titleText: string | null = null;
-    let subText: string | null = null;
-
-    if (showValdemarHints && customHint) {
-      titleText = customHint;
-    } else if (showValdemarHints && catalogMeta && mapping) {
-      badgeLabel = mapping.comboLabel;
-      titleText = catalogMeta.shortVi;
-      subText =
-        catalogMeta.nameVi !== catalogMeta.shortVi
-          ? `${catalogMeta.nameVi} · ${catalogMeta.nameEn}`
-          : catalogMeta.nameEn;
-    } else if (showValdemarHints && hoveredKey.hint) {
-      titleText = hoveredKey.hint;
-    } else if (SPECIAL_KEY_FULL_NAMES[hoveredKey.code]) {
-      titleText = SPECIAL_KEY_FULL_NAMES[hoveredKey.code];
-    }
-
-    if (!titleText) return null;
 
     const positionStyle =
       hoveredKey.align === "right"
@@ -585,6 +747,64 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             top: hoveredKey.y,
             maxWidth: hoveredKey.maxWidth,
           };
+
+    const freeEntry = freeKeyOccupancy?.[hoveredKey.code];
+    if (freeEntry) {
+      return (
+        <div
+          role="tooltip"
+          style={positionStyle}
+          className={cn(
+            "pointer-events-none absolute z-50 w-max rounded-xl border border-border bg-overlay px-3 py-2 text-left text-xs text-overlay-foreground shadow-xl",
+            hoveredKey.align === "center" && "-translate-x-1/2",
+            hoveredKey.placement === "top" && "-translate-y-full"
+          )}
+        >
+          {renderFreeKeyTooltipContent(freeEntry)}
+        </div>
+      );
+    }
+
+    const customHint = showValdemarHints ? customHints?.[hoveredKey.code] : undefined;
+    const overlayEntry =
+      showValdemarHints && profileOverlay
+        ? profileOverlay[hoveredKey.code]
+        : undefined;
+    const valdyMapping =
+      showValdemarHints && !profileOverlay
+        ? VALDEMAR_KEY_COMMAND_MAP[hoveredKey.code]
+        : undefined;
+    const valdyMeta = valdyMapping
+      ? COMMANDS_CATALOG[valdyMapping.commandId]
+      : undefined;
+
+    let badgeLabel = hoveredKey.label;
+    let titleText: string | null = null;
+    let subText: string | null = null;
+
+    if (showValdemarHints && customHint) {
+      titleText = customHint;
+    } else if (showValdemarHints && overlayEntry) {
+      badgeLabel = overlayEntry.comboLabel;
+      titleText = overlayEntry.shortHint || overlayEntry.nameVi;
+      subText =
+        overlayEntry.shortHint && overlayEntry.nameVi !== overlayEntry.shortHint
+          ? `${overlayEntry.nameVi} · ${overlayEntry.nameEn}`
+          : overlayEntry.nameEn;
+    } else if (showValdemarHints && valdyMeta && valdyMapping) {
+      badgeLabel = valdyMapping.comboLabel;
+      titleText = valdyMeta.shortVi;
+      subText =
+        valdyMeta.nameVi !== valdyMeta.shortVi
+          ? `${valdyMeta.nameVi} · ${valdyMeta.nameEn}`
+          : valdyMeta.nameEn;
+    } else if (showValdemarHints && hoveredKey.hint) {
+      titleText = hoveredKey.hint;
+    } else if (SPECIAL_KEY_FULL_NAMES[hoveredKey.code]) {
+      titleText = SPECIAL_KEY_FULL_NAMES[hoveredKey.code];
+    }
+
+    if (!titleText) return null;
 
     return (
       <div
@@ -609,7 +829,139 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         )}
       </div>
     );
-  }, [customHints, hasHover, hoveredKey, showValdemarHints]);
+  }, [
+    customHints,
+    freeKeyOccupancy,
+    hasHover,
+    hoveredKey,
+    profileOverlay,
+    showValdemarHints,
+  ]);
+
+  const mouseDisplay = useMemo<Record<MouseCode, MouseDisplaySpec>>(() => {
+    const buildForCode = (
+      code: MouseCode,
+      shortCode: string,
+      physicalName: string,
+      defaultDesktopIdle: string,
+      defaultCompactIdle: string
+    ): MouseDisplaySpec => {
+      if (freeKeyOccupancy) {
+        const entry = freeKeyOccupancy[code];
+        return {
+          subHint: undefined,
+          tooltip: entry ? renderFreeKeyTooltipContent(entry) : physicalName,
+          ariaLabel: entry
+            ? `${entry.comboLabel} — ${
+                entry.status === "free"
+                  ? "Phím trống"
+                  : (entry.occupants[0]?.shortVi ?? "Đã gán")
+              }`
+            : physicalName,
+          idleClassDesktop: defaultDesktopIdle,
+          idleClassCompact: defaultCompactIdle,
+          compactTabletLabel: shortCode,
+          compactPhoneLabel: shortCode,
+        };
+      }
+
+      if (profileOverlay) {
+        const entry = profileOverlay[code];
+        const hint = entry?.shortHint || undefined;
+        const tooltipStr =
+          showValdemarHints && entry
+            ? `${physicalName} — ${entry.nameVi}${
+                entry.requiresCtrl ? ` (${entry.comboLabel})` : ""
+              }`
+            : physicalName;
+        const zoneIdle =
+          showZoneColors &&
+          entry &&
+          entry.zone !== "neutral" &&
+          entry.zone !== "grid-core"
+            ? ZONE_IDLE_STYLES[entry.zone]
+            : undefined;
+        return {
+          subHint: hint,
+          tooltip: tooltipStr,
+          ariaLabel: tooltipStr,
+          idleClassDesktop: zoneIdle ?? defaultDesktopIdle,
+          idleClassCompact: zoneIdle ?? defaultCompactIdle,
+          compactTabletLabel:
+            showValdemarHints && hint ? `${shortCode} (${hint})` : shortCode,
+          compactPhoneLabel:
+            showValdemarHints && hint ? `${shortCode} ${hint}` : shortCode,
+        };
+      }
+
+      // Default Valdy profile — 100% preserved layout, colors, labels & tooltips
+      if (code === "MouseX2") {
+        const tip = showValdemarHints
+          ? "Mouse 5 (Nút hông trên — Chọn Lính do thám)"
+          : "Mouse 5 (Nút hông trên)";
+        return {
+          subHint: "Do thám",
+          tooltip: tip,
+          ariaLabel: tip,
+          idleClassDesktop: showZoneColors
+            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
+            : "border-border bg-surface text-muted",
+          idleClassCompact: showZoneColors
+            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+            : "border-border bg-surface text-muted",
+          compactTabletLabel: showValdemarHints ? "M5 (Do thám)" : "M5",
+          compactPhoneLabel: showValdemarHints ? "M5 Do thám" : "M5",
+        };
+      }
+      if (code === "MouseX1") {
+        const tip = showValdemarHints
+          ? "Mouse 4 (Nút hông dưới — Định tâm đơn vị)"
+          : "Mouse 4 (Nút hông dưới)";
+        return {
+          subHint: "Định tâm",
+          tooltip: tip,
+          ariaLabel: tip,
+          idleClassDesktop: "border-border bg-surface text-muted",
+          idleClassCompact: "border-border bg-surface text-muted",
+          compactTabletLabel: "M4",
+          compactPhoneLabel: "M4",
+        };
+      }
+      return {
+        subHint: undefined,
+        tooltip: "Chuột giữa (Lia góc máy)",
+        ariaLabel: "Chuột giữa (Lia góc máy)",
+        idleClassDesktop: "border-border bg-surface-tertiary",
+        idleClassCompact: "border-border bg-surface text-muted",
+        compactTabletLabel: "M3",
+        compactPhoneLabel: "M3",
+      };
+    };
+
+    return {
+      MouseX2: buildForCode(
+        "MouseX2",
+        "M5",
+        "Mouse 5 (Nút hông trên)",
+        "border-border bg-surface text-muted",
+        "border-border bg-surface text-muted"
+      ),
+      MouseX1: buildForCode(
+        "MouseX1",
+        "M4",
+        "Mouse 4 (Nút hông dưới)",
+        "border-border bg-surface text-muted",
+        "border-border bg-surface text-muted"
+      ),
+      MouseMiddle: buildForCode(
+        "MouseMiddle",
+        "M3",
+        "Chuột giữa",
+        "border-border bg-surface-tertiary",
+        "border-border bg-surface text-muted"
+      ),
+    };
+  }, [freeKeyOccupancy, profileOverlay, showValdemarHints, showZoneColors]);
 
   const { mainTarget, modTarget, doubleTapTarget } = useMemo(
     () => expandTargetSets(hideTargetHint ? undefined : targetCombos),
@@ -676,6 +1028,38 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
     return false;
   }, [hideTargetHint, mainTarget, modTarget, stepBadges, surfaceMode, wrongCodes]);
 
+  const { secondaryFreeCount, secondaryHasSelected, secondarySelectedIsFree } =
+    useMemo(() => {
+      if (surfaceMode === "tkl-desktop" || !freeKeyOccupancy) {
+        return {
+          secondaryFreeCount: 0,
+          secondaryHasSelected: false,
+          secondarySelectedIsFree: false,
+        };
+      }
+      let freeCount = 0;
+      if (freeKeyHighlightCodes) {
+        for (const code of freeKeyHighlightCodes) {
+          if (isKeyOnSecondaryLayer(surfaceMode, code)) {
+            freeCount++;
+          }
+        }
+      }
+      const hasSelected = Boolean(
+        selectedKeyCode && isKeyOnSecondaryLayer(surfaceMode, selectedKeyCode)
+      );
+      const selectedIsFree = Boolean(
+        hasSelected &&
+          selectedKeyCode &&
+          freeKeyHighlightCodes?.has(selectedKeyCode)
+      );
+      return {
+        secondaryFreeCount: freeCount,
+        secondaryHasSelected: hasSelected,
+        secondarySelectedIsFree: selectedIsFree,
+      };
+    }, [freeKeyHighlightCodes, freeKeyOccupancy, selectedKeyCode, surfaceMode]);
+
   const mouseNeedsHighlight =
     mainTarget.has("MouseX1") ||
     mainTarget.has("MouseX2") ||
@@ -692,11 +1076,19 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
     ) ||
     Boolean(stepBadges?.MouseX1 || stepBadges?.MouseX2 || stepBadges?.MouseMiddle);
 
+  const mouseHasSelectedFree =
+    isFreeMode &&
+    (selectedKeyCode === "MouseX1" ||
+      selectedKeyCode === "MouseX2" ||
+      selectedKeyCode === "MouseMiddle");
+
   const showCompactMiddle =
+    isFreeMode ||
     mainTarget.has("MouseMiddle") ||
     Boolean(correctCodes?.has("MouseMiddle")) ||
     Boolean(wrongCodes?.has("MouseMiddle")) ||
-    Boolean(stepBadges?.MouseMiddle);
+    Boolean(stepBadges?.MouseMiddle) ||
+    Boolean(profileOverlay?.MouseMiddle && profileOverlay.MouseMiddle.commandId !== "pan");
 
   const activeModLabels: string[] = [];
   if (latchedModifiers?.ctrl) activeModLabels.push("Ctrl");
@@ -707,6 +1099,26 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
   const keyHeightClass = compact
     ? "h-8 @[680px]:h-9 @[860px]:h-10 lg:h-10"
     : "h-9 @[680px]:h-10 @[860px]:h-11 lg:h-12";
+
+  const resolveSpecDisplay = (spec: KeyboardKeySpec) => {
+    const customHint = customHints?.[spec.code];
+    if (profileOverlay) {
+      const entry = profileOverlay[spec.code];
+      const hint = customHint ?? (entry?.shortHint || undefined);
+      const hintRequiresCtrl = customHint
+        ? false
+        : Boolean(entry?.requiresCtrl && entry.shortHint);
+      const zone: ValdemarKeyZone =
+        entry?.zone ??
+        (spec.code === "ControlLeft" && overlayHasCtrl ? "left-ctrl" : "neutral");
+      return { hint, hintRequiresCtrl, zone };
+    }
+    return {
+      hint: customHint ?? spec.valdemarHint,
+      hintRequiresCtrl: Boolean(spec.valdemarCtrl && !customHint),
+      zone: spec.zone ?? "neutral",
+    };
+  };
 
   const renderTklSpec = (spec: KeyboardKeySpec, isNavKey: boolean) => {
     const widthU = spec.width ?? 1;
@@ -721,14 +1133,23 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       );
     }
 
+    const { hint, hintRequiresCtrl, zone } = resolveSpecDisplay(spec);
+    const isFreeKey = Boolean(freeKeyHighlightCodes?.has(spec.code));
+    const isDimmedKey =
+      Boolean(freeKeyDimCodes?.has(spec.code)) ||
+      (isFreeMode &&
+        (spec.code === "MetaLeft" ||
+          spec.code === "ContextMenu" ||
+          spec.code === "__fn"));
+
     return (
       <KeycapButton
         key={spec.code}
         code={spec.code}
         label={spec.label}
-        hint={customHints?.[spec.code] ?? spec.valdemarHint}
-        hintRequiresCtrl={Boolean(spec.valdemarCtrl && !customHints?.[spec.code])}
-        zone={spec.zone}
+        hint={hint}
+        hintRequiresCtrl={hintRequiresCtrl}
+        zone={zone}
         widthU={widthU}
         variant="tkl"
         isNavKey={isNavKey}
@@ -744,6 +1165,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         dimTargetHint={dimTargetHint}
         showZoneColors={showZoneColors}
         showValdemarHints={showValdemarHints}
+        isFreeKey={isFreeKey}
+        isDimmedKey={isDimmedKey}
+        isSelectedKey={selectedKeyCode === spec.code}
         onKeyClick={onKeyClick}
       />
     );
@@ -765,6 +1189,13 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
     if (spec.code === "__layer_toggle") {
       const highlightSecondary =
         effectiveLayer === "main" && secondaryHasVisibleHint;
+      const highlightSecondaryFreeSelected =
+        effectiveLayer === "main" && !highlightSecondary && secondaryHasSelected;
+      const highlightSecondaryFree =
+        effectiveLayer === "main" &&
+        !highlightSecondary &&
+        !highlightSecondaryFreeSelected &&
+        secondaryFreeCount > 0;
       return (
         <button
           key={spec.code}
@@ -780,7 +1211,13 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               ? dimTargetHint
                 ? "border-amber-400/55 bg-amber-500/20 text-amber-700 dark:text-amber-200 z-10"
                 : "border-amber-300 bg-linear-to-b from-amber-400 to-amber-500 text-slate-950 font-bold aoe-keycap-target z-10"
-              : "border-border bg-surface-secondary text-foreground hover:border-amber-400/50"
+              : highlightSecondaryFreeSelected
+                ? secondarySelectedIsFree
+                  ? "border-emerald-400 bg-emerald-500/25 text-emerald-950 dark:text-emerald-50 ring-1 ring-emerald-400/80 z-10"
+                  : "border-amber-400/80 bg-amber-500/20 text-amber-800 dark:text-amber-200 ring-1 ring-amber-400/70 z-10"
+                : highlightSecondaryFree
+                  ? "border-emerald-400/55 bg-emerald-500/12 text-emerald-700 dark:text-emerald-200 hover:border-emerald-400"
+                  : "border-border bg-surface-secondary text-foreground hover:border-amber-400/50"
           )}
         >
           {highlightSecondary && (
@@ -792,19 +1229,39 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               )}
             />
           )}
+          {(highlightSecondaryFreeSelected || highlightSecondaryFree) && (
+            <span
+              aria-hidden
+              className={cn(
+                "h-1.5 w-1.5 shrink-0 rounded-full",
+                highlightSecondaryFreeSelected && !secondarySelectedIsFree
+                  ? "bg-amber-400"
+                  : "bg-emerald-400"
+              )}
+            />
+          )}
           <span className="truncate">Nav ⇄</span>
         </button>
       );
     }
+
+    const { hint, hintRequiresCtrl, zone } = resolveSpecDisplay(spec);
+    const isFreeKey = Boolean(freeKeyHighlightCodes?.has(spec.code));
+    const isDimmedKey =
+      Boolean(freeKeyDimCodes?.has(spec.code)) ||
+      (isFreeMode &&
+        (spec.code === "MetaLeft" ||
+          spec.code === "ContextMenu" ||
+          spec.code === "__fn"));
 
     return (
       <KeycapButton
         key={spec.code}
         code={spec.code}
         label={spec.label}
-        hint={customHints?.[spec.code] ?? spec.valdemarHint}
-        hintRequiresCtrl={Boolean(spec.valdemarCtrl && !customHints?.[spec.code])}
-        zone={spec.zone}
+        hint={hint}
+        hintRequiresCtrl={hintRequiresCtrl}
+        zone={zone}
         widthU={widthU}
         variant="compact"
         isNavKey={isNavKey}
@@ -819,6 +1276,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
         dimTargetHint={dimTargetHint}
         showZoneColors={showZoneColors}
         showValdemarHints={false}
+        isFreeKey={isFreeKey}
+        isDimmedKey={isDimmedKey}
+        isSelectedKey={selectedKeyCode === spec.code}
         onKeyClick={onKeyClick}
       />
     );
@@ -835,7 +1295,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       >
         {showZoneColors && (
           <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-            {ZONE_LEGEND.map((item) => (
+            {activeZoneLegend.map((item) => (
               <span key={item.zone} className="inline-flex items-center gap-1.5">
                 <span className={cn("h-2 w-2 rounded-full", item.dotClass)} />
                 <span>{item.labelVi}</span>
@@ -892,7 +1352,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               "flex shrink-0 items-center justify-center gap-2 rounded-xl border p-2 transition-colors lg:w-[94px] lg:flex-col",
               mouseNeedsHighlight
                 ? "border-amber-400/70 bg-amber-500/[0.08]"
-                : "border-border/70 bg-background/65"
+                : mouseHasSelectedFree
+                  ? "border-emerald-400/60 bg-emerald-500/[0.06]"
+                  : "border-border/70 bg-background/65"
             )}
           >
             <div className="relative flex h-44 w-[74px] flex-col rounded-[32px] border-2 border-border bg-surface-secondary p-1.5 shadow-inner">
@@ -902,8 +1364,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   code="MouseMiddle"
                   mouseButton={1}
                   label="M3"
-                  tooltip="Chuột giữa (Lia góc máy)"
-                  idleClass="border-border bg-surface-tertiary"
+                  ariaLabel={mouseDisplay.MouseMiddle.ariaLabel}
+                  tooltip={mouseDisplay.MouseMiddle.tooltip}
+                  idleClass={mouseDisplay.MouseMiddle.idleClassDesktop}
                   layout="sculpted-wheel"
                   isCorrect={Boolean(correctCodes?.has("MouseMiddle"))}
                   isWrong={Boolean(wrongCodes?.has("MouseMiddle"))}
@@ -911,6 +1374,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   isDoubleTap={doubleTapTarget.has("MouseMiddle")}
                   dimTargetHint={dimTargetHint}
                   showValdemarHints={showValdemarHints}
+                  isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseMiddle"))}
+                  isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseMiddle"))}
+                  isSelectedKey={selectedKeyCode === "MouseMiddle"}
                   badges={stepBadges?.MouseMiddle}
                   onKeyClick={onKeyClick}
                 />
@@ -922,17 +1388,10 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   code="MouseX2"
                   mouseButton={4}
                   label="M5"
-                  subHint="Do thám"
-                  tooltip={
-                    showValdemarHints
-                      ? "Mouse 5 (Nút hông trên — Chọn Lính do thám)"
-                      : "Mouse 5 (Nút hông trên)"
-                  }
-                  idleClass={
-                    showZoneColors
-                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-200"
-                      : "border-border bg-surface text-muted"
-                  }
+                  subHint={mouseDisplay.MouseX2.subHint}
+                  ariaLabel={mouseDisplay.MouseX2.ariaLabel}
+                  tooltip={mouseDisplay.MouseX2.tooltip}
+                  idleClass={mouseDisplay.MouseX2.idleClassDesktop}
                   layout="sculpted-side"
                   isCorrect={Boolean(correctCodes?.has("MouseX2"))}
                   isWrong={Boolean(wrongCodes?.has("MouseX2"))}
@@ -940,6 +1399,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   isDoubleTap={doubleTapTarget.has("MouseX2")}
                   dimTargetHint={dimTargetHint}
                   showValdemarHints={showValdemarHints}
+                  isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseX2"))}
+                  isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseX2"))}
+                  isSelectedKey={selectedKeyCode === "MouseX2"}
                   badges={stepBadges?.MouseX2}
                   onKeyClick={onKeyClick}
                 />
@@ -948,13 +1410,10 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   code="MouseX1"
                   mouseButton={3}
                   label="M4"
-                  subHint="Định tâm"
-                  tooltip={
-                    showValdemarHints
-                      ? "Mouse 4 (Nút hông dưới — Định tâm đơn vị)"
-                      : "Mouse 4 (Nút hông dưới)"
-                  }
-                  idleClass="border-border bg-surface text-muted"
+                  subHint={mouseDisplay.MouseX1.subHint}
+                  ariaLabel={mouseDisplay.MouseX1.ariaLabel}
+                  tooltip={mouseDisplay.MouseX1.tooltip}
+                  idleClass={mouseDisplay.MouseX1.idleClassDesktop}
                   layout="sculpted-side"
                   isCorrect={Boolean(correctCodes?.has("MouseX1"))}
                   isWrong={Boolean(wrongCodes?.has("MouseX1"))}
@@ -962,6 +1421,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   isDoubleTap={doubleTapTarget.has("MouseX1")}
                   dimTargetHint={dimTargetHint}
                   showValdemarHints={showValdemarHints}
+                  isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseX1"))}
+                  isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseX1"))}
+                  isSelectedKey={selectedKeyCode === "MouseX1"}
                   badges={stepBadges?.MouseX1}
                   onKeyClick={onKeyClick}
                 />
@@ -979,6 +1441,13 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
   if (surfaceMode === "ansi-tablet") {
     const highlightNavToggle =
       effectiveLayer === "main" && secondaryHasVisibleHint;
+    const highlightNavFreeSelected =
+      effectiveLayer === "main" && !highlightNavToggle && secondaryHasSelected;
+    const highlightNavFree =
+      effectiveLayer === "main" &&
+      !highlightNavToggle &&
+      !highlightNavFreeSelected &&
+      secondaryFreeCount > 0;
 
     return (
       <div
@@ -988,7 +1457,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       >
         {showZoneColors && (
           <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-            {ZONE_LEGEND.map((item) => (
+            {activeZoneLegend.map((item) => (
               <span key={item.zone} className="inline-flex items-center gap-1.5">
                 <span className={cn("h-2 w-2 rounded-full", item.dotClass)} />
                 <span>{item.labelVi}</span>
@@ -1069,7 +1538,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               "flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2 transition-colors",
               mouseNeedsHighlight
                 ? "border-amber-400/70 bg-amber-500/[0.08]"
-                : "border-border/70 bg-background/65"
+                : mouseHasSelectedFree
+                  ? "border-emerald-400/60 bg-emerald-500/[0.06]"
+                  : "border-border/70 bg-background/65"
             )}
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -1077,12 +1548,10 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               <MouseKeyButton
                 code="MouseX2"
                 mouseButton={4}
-                label={showValdemarHints ? "M5 (Do thám)" : "M5"}
-                idleClass={
-                  showZoneColors
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                    : "border-border bg-surface text-muted"
-                }
+                label={mouseDisplay.MouseX2.compactTabletLabel}
+                ariaLabel={mouseDisplay.MouseX2.ariaLabel}
+                tooltip={isFreeMode ? mouseDisplay.MouseX2.tooltip : undefined}
+                idleClass={mouseDisplay.MouseX2.idleClassCompact}
                 layout="compact-strip"
                 isCorrect={Boolean(correctCodes?.has("MouseX2"))}
                 isWrong={Boolean(wrongCodes?.has("MouseX2"))}
@@ -1090,14 +1559,19 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                 isDoubleTap={doubleTapTarget.has("MouseX2")}
                 dimTargetHint={dimTargetHint}
                 showValdemarHints={showValdemarHints}
+                isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseX2"))}
+                isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseX2"))}
+                isSelectedKey={selectedKeyCode === "MouseX2"}
                 badges={stepBadges?.MouseX2}
                 onKeyClick={onKeyClick}
               />
               <MouseKeyButton
                 code="MouseX1"
                 mouseButton={3}
-                label="M4"
-                idleClass="border-border bg-surface text-muted"
+                label={mouseDisplay.MouseX1.compactTabletLabel}
+                ariaLabel={mouseDisplay.MouseX1.ariaLabel}
+                tooltip={isFreeMode ? mouseDisplay.MouseX1.tooltip : undefined}
+                idleClass={mouseDisplay.MouseX1.idleClassCompact}
                 layout="compact-strip"
                 isCorrect={Boolean(correctCodes?.has("MouseX1"))}
                 isWrong={Boolean(wrongCodes?.has("MouseX1"))}
@@ -1105,6 +1579,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                 isDoubleTap={doubleTapTarget.has("MouseX1")}
                 dimTargetHint={dimTargetHint}
                 showValdemarHints={showValdemarHints}
+                isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseX1"))}
+                isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseX1"))}
+                isSelectedKey={selectedKeyCode === "MouseX1"}
                 badges={stepBadges?.MouseX1}
                 onKeyClick={onKeyClick}
               />
@@ -1112,8 +1589,10 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                 <MouseKeyButton
                   code="MouseMiddle"
                   mouseButton={1}
-                  label="M3"
-                  idleClass="border-border bg-surface text-muted"
+                  label={mouseDisplay.MouseMiddle.compactTabletLabel}
+                  ariaLabel={mouseDisplay.MouseMiddle.ariaLabel}
+                  tooltip={isFreeMode ? mouseDisplay.MouseMiddle.tooltip : undefined}
+                  idleClass={mouseDisplay.MouseMiddle.idleClassCompact}
                   layout="compact-strip"
                   isCorrect={Boolean(correctCodes?.has("MouseMiddle"))}
                   isWrong={Boolean(wrongCodes?.has("MouseMiddle"))}
@@ -1121,6 +1600,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                   isDoubleTap={doubleTapTarget.has("MouseMiddle")}
                   dimTargetHint={dimTargetHint}
                   showValdemarHints={showValdemarHints}
+                  isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseMiddle"))}
+                  isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseMiddle"))}
+                  isSelectedKey={selectedKeyCode === "MouseMiddle"}
                   badges={stepBadges?.MouseMiddle}
                   onKeyClick={onKeyClick}
                 />
@@ -1149,9 +1631,15 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                     ? dimTargetHint
                       ? "border-amber-400/55 bg-amber-500/20 text-amber-700 dark:text-amber-200 z-10"
                       : "border-amber-300 bg-linear-to-b from-amber-400 to-amber-500 text-slate-950 aoe-keycap-target z-10"
-                    : effectiveLayer === "secondary"
-                      ? "border-cyan-400/70 bg-cyan-500/15 text-cyan-800 dark:text-cyan-200"
-                      : "border-border bg-surface-secondary text-foreground hover:border-amber-400/50"
+                    : highlightNavFreeSelected
+                      ? secondarySelectedIsFree
+                        ? "border-emerald-400 bg-emerald-500/25 text-emerald-950 dark:text-emerald-50 ring-1 ring-emerald-400/80 z-10"
+                        : "border-amber-400/80 bg-amber-500/20 text-amber-800 dark:text-amber-200 ring-1 ring-amber-400/70 z-10"
+                      : highlightNavFree
+                        ? "border-emerald-400/55 bg-emerald-500/12 text-emerald-700 dark:text-emerald-200 hover:border-emerald-400"
+                        : effectiveLayer === "secondary"
+                          ? "border-cyan-400/70 bg-cyan-500/15 text-cyan-800 dark:text-cyan-200"
+                          : "border-border bg-surface-secondary text-foreground hover:border-amber-400/50"
                 )}
               >
                 {highlightNavToggle && (
@@ -1163,7 +1651,22 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
                     )}
                   />
                 )}
-                {effectiveLayer === "main" ? "⇄ Cụm Nav" : "← Bàn phím chính"}
+                {(highlightNavFreeSelected || highlightNavFree) && (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                      highlightNavFreeSelected && !secondarySelectedIsFree
+                        ? "bg-amber-400"
+                        : "bg-emerald-400"
+                    )}
+                  />
+                )}
+                {effectiveLayer === "main"
+                  ? isFreeMode && secondaryFreeCount > 0
+                    ? `⇄ Cụm Nav (${secondaryFreeCount})`
+                    : "⇄ Cụm Nav"
+                  : "← Bàn phím chính"}
               </button>
             </div>
           </div>
@@ -1182,7 +1685,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
       className="kb-contain w-full rounded-2xl border border-border/80 bg-surface/95 p-1.5"
     >
       {/* Fixed-height compact top strip: zone legend or latched modifier pill (zero vertical layout jump) */}
-      {hasLatched ? (
+      {hasLatched && !isFreeMode ? (
         <div
           role="status"
           aria-live="polite"
@@ -1194,9 +1697,20 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
           </span>
         </div>
       ) : (
-        <div className="mb-1.5 flex min-h-[22px] flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-1 text-[10px] text-muted">
-          {showZoneColors ? (
-            COMPACT_ZONE_LEGEND.map((item) => (
+        <div className="mb-1.5 flex min-h-[22px] flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 px-1 text-[10px] text-muted">
+          {isFreeMode ? (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span>Phím trống</span>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-muted/50" />
+                <span>Đã gán</span>
+              </span>
+            </>
+          ) : showZoneColors ? (
+            activeCompactZoneLegend.map((item) => (
               <span key={item.zone} className="inline-flex items-center gap-1">
                 <span className={cn("h-1.5 w-1.5 rounded-full", item.dotClass)} />
                 <span>{item.labelVi}</span>
@@ -1210,7 +1724,15 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
 
       {/* Main 11.0u Authentic Staggered ANSI Layer vs Layer 2 (Right Edge + Nav Cluster) */}
       {effectiveLayer === "main" ? (
-        <div className="flex w-full min-w-0 flex-col gap-1 rounded-xl border border-border/70 bg-background/65 p-1">
+        <div
+          ref={kbContainerRef}
+          onPointerOver={handleKbPointerOver}
+          onPointerLeave={handleKbPointerLeave}
+          onFocus={handleKbFocus}
+          onBlur={handleKbBlur}
+          className="relative flex w-full min-w-0 flex-col gap-1 rounded-xl border border-border/70 bg-background/65 p-1"
+        >
+          {hoveredTooltipNode}
           {COMPACT_ANSI_MAIN_ROWS.map((row, rowIdx) => (
             <div
               key={rowIdx}
@@ -1224,7 +1746,15 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
           ))}
         </div>
       ) : (
-        <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-xl border border-border/70 bg-background/65 p-1.5">
+        <div
+          ref={kbContainerRef}
+          onPointerOver={handleKbPointerOver}
+          onPointerLeave={handleKbPointerLeave}
+          onFocus={handleKbFocus}
+          onBlur={handleKbBlur}
+          className="relative flex w-full min-w-0 flex-col gap-1.5 rounded-xl border border-border/70 bg-background/65 p-1.5"
+        >
+          {hoveredTooltipNode}
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-muted">
               Cụm Phải &amp; Điều hướng
@@ -1271,7 +1801,7 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             </div>
           </div>
 
-          {/* Dynamic custom .rkp keys (e.g. Numpad) — isolated so Desktop never subscribes to useProfile() */}
+          {/* Dynamic custom .rkp keys (e.g. Numpad) */}
           <CompactExtraKeys
             targetCombos={targetCombos}
             correctCodes={correctCodes}
@@ -1282,8 +1812,12 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             doubleTapTarget={doubleTapTarget}
             latchedModifiers={latchedModifiers}
             customHints={customHints}
+            profileOverlay={profileOverlay}
             dimTargetHint={dimTargetHint}
             showZoneColors={showZoneColors}
+            isFreeMode={isFreeMode}
+            freeKeyHighlightCodes={freeKeyHighlightCodes}
+            selectedKeyCode={selectedKeyCode}
             onKeyClick={onKeyClick}
           />
         </div>
@@ -1295,19 +1829,19 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
           "mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 transition-colors",
           mouseNeedsHighlight
             ? "border-amber-400/70 bg-amber-500/[0.08]"
-            : "border-border/70 bg-background/65"
+            : mouseHasSelectedFree
+              ? "border-emerald-400/60 bg-emerald-500/[0.06]"
+              : "border-border/70 bg-background/65"
         )}
       >
         <div className="flex flex-wrap items-center gap-1.5">
           <MouseKeyButton
             code="MouseX2"
             mouseButton={4}
-            label={showValdemarHints ? "M5 Do thám" : "M5"}
-            idleClass={
-              showZoneColors
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "border-border bg-surface text-muted"
-            }
+            label={mouseDisplay.MouseX2.compactPhoneLabel}
+            ariaLabel={mouseDisplay.MouseX2.ariaLabel}
+            tooltip={isFreeMode ? mouseDisplay.MouseX2.tooltip : undefined}
+            idleClass={mouseDisplay.MouseX2.idleClassCompact}
             layout="compact-strip"
             isCorrect={Boolean(correctCodes?.has("MouseX2"))}
             isWrong={Boolean(wrongCodes?.has("MouseX2"))}
@@ -1315,14 +1849,19 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             isDoubleTap={doubleTapTarget.has("MouseX2")}
             dimTargetHint={dimTargetHint}
             showValdemarHints={false}
+            isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseX2"))}
+            isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseX2"))}
+            isSelectedKey={selectedKeyCode === "MouseX2"}
             badges={stepBadges?.MouseX2}
             onKeyClick={onKeyClick}
           />
           <MouseKeyButton
             code="MouseX1"
             mouseButton={3}
-            label="M4"
-            idleClass="border-border bg-surface text-muted"
+            label={mouseDisplay.MouseX1.compactPhoneLabel}
+            ariaLabel={mouseDisplay.MouseX1.ariaLabel}
+            tooltip={isFreeMode ? mouseDisplay.MouseX1.tooltip : undefined}
+            idleClass={mouseDisplay.MouseX1.idleClassCompact}
             layout="compact-strip"
             isCorrect={Boolean(correctCodes?.has("MouseX1"))}
             isWrong={Boolean(wrongCodes?.has("MouseX1"))}
@@ -1330,6 +1869,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             isDoubleTap={doubleTapTarget.has("MouseX1")}
             dimTargetHint={dimTargetHint}
             showValdemarHints={false}
+            isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseX1"))}
+            isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseX1"))}
+            isSelectedKey={selectedKeyCode === "MouseX1"}
             badges={stepBadges?.MouseX1}
             onKeyClick={onKeyClick}
           />
@@ -1337,8 +1879,10 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
             <MouseKeyButton
               code="MouseMiddle"
               mouseButton={1}
-              label="M3"
-              idleClass="border-border bg-surface text-muted"
+              label={mouseDisplay.MouseMiddle.compactPhoneLabel}
+              ariaLabel={mouseDisplay.MouseMiddle.ariaLabel}
+              tooltip={isFreeMode ? mouseDisplay.MouseMiddle.tooltip : undefined}
+              idleClass={mouseDisplay.MouseMiddle.idleClassCompact}
               layout="compact-strip"
               isCorrect={Boolean(correctCodes?.has("MouseMiddle"))}
               isWrong={Boolean(wrongCodes?.has("MouseMiddle"))}
@@ -1346,6 +1890,9 @@ export const InteractiveKeyboard = memo(function InteractiveKeyboard({
               isDoubleTap={doubleTapTarget.has("MouseMiddle")}
               dimTargetHint={dimTargetHint}
               showValdemarHints={false}
+              isFreeKey={Boolean(freeKeyHighlightCodes?.has("MouseMiddle"))}
+              isDimmedKey={Boolean(freeKeyDimCodes?.has("MouseMiddle"))}
+              isSelectedKey={selectedKeyCode === "MouseMiddle"}
               badges={stepBadges?.MouseMiddle}
               onKeyClick={onKeyClick}
             />

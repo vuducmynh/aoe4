@@ -14,7 +14,7 @@ type RkpSectionKey = "bindingGroups" | "fullyRemappableBindingGroups";
  * Building/unit-specific command-card groups live in `gridCommandMap` so uploading
  * a `fullyRemappable = true` profile never floods global command lists or diffs.
  */
-const GLOBAL_BINDING_GROUPS = new Set([
+export const GLOBAL_BINDING_GROUPS: ReadonlySet<string> = new Set([
   "camera",
   "hud_control_groups",
   "hud_dynamic_classic",
@@ -27,15 +27,47 @@ const GLOBAL_BINDING_GROUPS = new Set([
 ]);
 
 type RkpToken =
-  | { kind: "punct"; value: "{" | "}" | "=" }
+  | { kind: "punct"; value: "{" | "}" | "=" | "[" | "]" }
   | { kind: "string"; value: string }
   | { kind: "word"; value: string };
 
-function createRkpTokenizer(content: string): { next: () => RkpToken | null } {
+interface RkpTokenizer {
+  next: () => RkpToken | null;
+  hasUnclosedString: () => boolean;
+  hasUnterminatedBlockComment: () => boolean;
+}
+
+function detectBinaryOrUtf16(content: string): string | null {
+  if (content.charCodeAt(0) === 0xfffe || content.includes("\u0000")) {
+    return "File không phải tệp văn bản .rkp hợp lệ (phát hiện dữ liệu nhị phân hoặc mã hóa UTF-16). Hãy dùng file .rkp gốc từ thư mục keyBindingProfiles của Age of Empires IV.";
+  }
+
+  const sampleLen = Math.min(content.length, 4096);
+  let suspiciousChars = 0;
+  for (let i = 0; i < sampleLen; i++) {
+    const code = content.charCodeAt(i);
+    if (
+      code === 0xfffd ||
+      (code < 32 && code !== 9 && code !== 10 && code !== 13)
+    ) {
+      suspiciousChars++;
+    }
+  }
+  if (suspiciousChars > 3 && suspiciousChars / Math.max(1, sampleLen) > 0.01) {
+    return "File chứa dữ liệu nhị phân hoặc bị hỏng mã hóa — không phải file .rkp văn bản của Age of Empires IV.";
+  }
+  return null;
+}
+
+function createRkpTokenizer(content: string): RkpTokenizer {
   const len = content.length;
   let pos = 0;
+  let unclosedString = false;
+  let unterminatedBlockComment = false;
 
   return {
+    hasUnclosedString: () => unclosedString,
+    hasUnterminatedBlockComment: () => unterminatedBlockComment,
     next(): RkpToken | null {
       while (pos < len) {
         const ch = content[pos];
@@ -53,23 +85,45 @@ function createRkpTokenizer(content: string): { next: () => RkpToken | null } {
           continue;
         }
 
-        // Skip Lua line comments (-- ...)
+        // Skip Lua comments: block comments (--[[ ... ]] / --[=[ ... ]=]) and line comments (-- ...)
         if (ch === "-" && pos + 1 < len && content[pos + 1] === "-") {
           pos += 2;
+          if (pos < len && content[pos] === "[") {
+            let eqCount = 0;
+            let probe = pos + 1;
+            while (probe < len && content[probe] === "=") {
+              eqCount++;
+              probe++;
+            }
+            if (probe < len && content[probe] === "[") {
+              pos = probe + 1;
+              const closing = `]${"=".repeat(eqCount)}]`;
+              const closeIdx = content.indexOf(closing, pos);
+              if (closeIdx === -1) {
+                unterminatedBlockComment = true;
+                pos = len;
+              } else {
+                pos = closeIdx + closing.length;
+              }
+              continue;
+            }
+          }
           while (pos < len && content[pos] !== "\n") {
             pos++;
           }
           continue;
         }
 
-        if (ch === "{" || ch === "}" || ch === "=") {
+        if (ch === "{" || ch === "}" || ch === "=" || ch === "[" || ch === "]") {
           pos++;
           return { kind: "punct", value: ch };
         }
 
-        if (ch === '"') {
+        if (ch === '"' || ch === "'") {
+          const quote = ch;
           pos++;
           let out = "";
+          let closed = false;
           while (pos < len) {
             const c = content[pos];
             if (c === "\\" && pos + 1 < len) {
@@ -77,12 +131,16 @@ function createRkpTokenizer(content: string): { next: () => RkpToken | null } {
               pos += 2;
               continue;
             }
-            if (c === '"') {
+            if (c === quote) {
               pos++;
+              closed = true;
               break;
             }
             out += c;
             pos++;
+          }
+          if (!closed) {
+            unclosedString = true;
           }
           return { kind: "string", value: out };
         }
@@ -114,7 +172,7 @@ function createRkpTokenizer(content: string): { next: () => RkpToken | null } {
           return { kind: "word", value: content.slice(start, pos) };
         }
 
-        // Skip unrecognized byte/character safely (e.g. UTF-8 BOM)
+        // Skip unrecognized non-syntax character safely
         pos++;
       }
       return null;
@@ -125,7 +183,8 @@ function createRkpTokenizer(content: string): { next: () => RkpToken | null } {
 function finalizeCommandBinding(
   group: string,
   command: string,
-  rawCombos: RawKeyComboEntry[]
+  rawCombos: RawKeyComboEntry[],
+  unknownTokensOut: Set<string>
 ): RkpCommandBinding {
   const combos: NormalizedKeyCombo[] = [];
   let primary: NormalizedKeyCombo | null = null;
@@ -134,6 +193,9 @@ function finalizeCommandBinding(
     if (!rawEntry.combo) continue;
     const normalized = normalizeAoe4Combo(rawEntry.combo, rawEntry.repeatCount);
     if (normalized) {
+      if (normalized.isUnknownToken && normalized.unknownToken) {
+        unknownTokensOut.add(normalized.unknownToken);
+      }
       combos.push(normalized);
       if (!primary) {
         primary = normalized;
@@ -179,19 +241,36 @@ function buildFlatCommandMap(
 /**
  * Parses an Age of Empires IV `.rkp` profile text (Relic Lua-table format)
  * completely offline without eval or external parser dependencies.
- * Whitespace-, indentation-, brace-placement-, and property-order-tolerant.
+ * Hardened against UTF-8 BOM, UTF-16/binary files, Lua `--[[ ... ]]` block comments,
+ * truncated/unclosed files, reordered fields, and arbitrary future-version nested tables.
  */
 export function parseRkpFile(
   content: string,
   fileName = "custom.rkp"
 ): ParsedRkpProfile {
-  if (!content || !content.includes("profile")) {
+  if (typeof content !== "string") {
+    throw new Error("File .rkp trống hoặc không có nội dung.");
+  }
+
+  // Strip UTF-8 BOM if present
+  const cleanContent = content.startsWith("\uFEFF") ? content.slice(1) : content;
+
+  if (cleanContent.trim().length === 0) {
+    throw new Error("File .rkp trống hoặc không có nội dung.");
+  }
+
+  const binaryError = detectBinaryOrUtf16(cleanContent);
+  if (binaryError) {
+    throw new Error(binaryError);
+  }
+
+  if (!cleanContent.includes("profile")) {
     throw new Error(
       "File không đúng định dạng .rkp của Age of Empires IV (thiếu cấu trúc profile)."
     );
   }
 
-  const tokenizer = createRkpTokenizer(content);
+  const tokenizer = createRkpTokenizer(cleanContent);
 
   // Locate `profile = {`
   let foundProfileRoot = false;
@@ -214,6 +293,18 @@ export function parseRkpFile(
     tok = tokenizer.next();
   }
 
+  if (tokenizer.hasUnclosedString()) {
+    throw new Error(
+      "File .rkp bị lỗi cú pháp: chuỗi ký tự chưa đóng dấu ngoặc kép."
+    );
+  }
+
+  if (tokenizer.hasUnterminatedBlockComment()) {
+    throw new Error(
+      "File .rkp bị lỗi cú pháp: chú thích khối --[[ ... ]] chưa được đóng."
+    );
+  }
+
   if (!foundProfileRoot) {
     throw new Error(
       "File không đúng định dạng .rkp của Age of Empires IV (thiếu cấu trúc profile)."
@@ -225,11 +316,14 @@ export function parseRkpFile(
   let fullyRemappable = false;
   let warnConflicts = true;
   let warnUnremapped = false;
+  let profileVersion: string | undefined;
 
   const sections: Record<RkpSectionKey, Record<string, RkpCommandBinding[]>> = {
     bindingGroups: {},
     fullyRemappableBindingGroups: {},
   };
+  const unknownTokensSet = new Set<string>();
+  const parseWarnings: string[] = [];
 
   let depth = 1; // Inside `profile = { ... }`
   let activeSection: RkpSectionKey | null = null;
@@ -245,7 +339,8 @@ export function parseRkpFile(
     depth++;
     if (depth === 2) {
       activeSection =
-        ownerKey === "bindingGroups" || ownerKey === "fullyRemappableBindingGroups"
+        ownerKey === "bindingGroups" ||
+        ownerKey === "fullyRemappableBindingGroups"
           ? ownerKey
           : null;
       currentGroup = null;
@@ -265,6 +360,7 @@ export function parseRkpFile(
       entryEvent = "";
       entryRepeatCount = -1;
     }
+    // Depth >= 7 or depth inside unknown tables is safely ignored while tracking exact brace balance
   };
 
   const handleCloseBrace = () => {
@@ -284,7 +380,12 @@ export function parseRkpFile(
     } else if (depth === 4 && activeSection && currentGroup) {
       if (cmdName) {
         sections[activeSection][currentGroup].push(
-          finalizeCommandBinding(currentGroup, cmdName, cmdRawCombos)
+          finalizeCommandBinding(
+            currentGroup,
+            cmdName,
+            cmdRawCombos,
+            unknownTokensSet
+          )
         );
       }
       cmdName = null;
@@ -309,6 +410,12 @@ export function parseRkpFile(
         warnConflicts = val.value === "true";
       } else if (key === "warnUnremapped" && val.kind === "word") {
         warnUnremapped = val.value === "true";
+      } else if (
+        (key === "version" || key === "profileVersion") &&
+        (val.kind === "string" || val.kind === "word") &&
+        val.value
+      ) {
+        profileVersion = val.value;
       }
       return;
     }
@@ -353,6 +460,31 @@ export function parseRkpFile(
         handleOpenBrace(null);
       } else if (token.value === "}") {
         handleCloseBrace();
+      } else if (token.value === "[") {
+        // Support Lua bracketed table keys: ["group_name"] = { ... } or [1] = { ... }
+        const keyTok = readNext();
+        const closeBracket = readNext();
+        if (
+          keyTok &&
+          (keyTok.kind === "string" || keyTok.kind === "word") &&
+          closeBracket?.kind === "punct" &&
+          closeBracket.value === "]"
+        ) {
+          const eq = readNext();
+          if (eq?.kind === "punct" && eq.value === "=") {
+            const val = readNext();
+            if (!val) break;
+            if (val.kind === "punct" && val.value === "{") {
+              handleOpenBrace(keyTok.value);
+            } else if (val.kind === "punct" && val.value === "}") {
+              handleCloseBrace();
+            } else {
+              handleScalarAssignment(keyTok.value, val);
+            }
+          } else if (eq) {
+            pushedBack = eq;
+          }
+        }
       }
       continue;
     }
@@ -375,12 +507,30 @@ export function parseRkpFile(
     }
   }
 
-  const { bindingGroups, fullyRemappableBindingGroups } = sections;
+  if (tokenizer.hasUnclosedString()) {
+    throw new Error(
+      "File .rkp bị lỗi cú pháp: chuỗi ký tự chưa đóng dấu ngoặc kép."
+    );
+  }
 
-  if (
-    Object.keys(bindingGroups).length === 0 &&
-    Object.keys(fullyRemappableBindingGroups).length === 0
-  ) {
+  if (tokenizer.hasUnterminatedBlockComment()) {
+    throw new Error(
+      "File .rkp bị lỗi cú pháp: chú thích khối --[[ ... ]] chưa được đóng."
+    );
+  }
+
+  if (depth > 0) {
+    throw new Error(
+      "File .rkp không hoàn chỉnh hoặc bị cắt cụt (thiếu dấu ngoặc đóng '}')."
+    );
+  }
+
+  const { bindingGroups, fullyRemappableBindingGroups } = sections;
+  const hasBindingGroups = Object.keys(bindingGroups).length > 0;
+  const hasFullyRemappableGroups =
+    Object.keys(fullyRemappableBindingGroups).length > 0;
+
+  if (!hasBindingGroups && !hasFullyRemappableGroups) {
     throw new Error(
       "Không tìm thấy nhóm phím tắt (bindingGroups) nào hợp lệ trong file .rkp."
     );
@@ -401,8 +551,13 @@ export function parseRkpFile(
     }
     activeSource =
       Object.keys(scoped).length > 0 ? scoped : fullyRemappableBindingGroups;
-  } else {
+  } else if (hasBindingGroups) {
     activeSource = bindingGroups;
+  } else {
+    activeSource = fullyRemappableBindingGroups;
+    parseWarnings.push(
+      "File thiếu nhóm bindingGroups chuẩn, đã tự động đọc từ fullyRemappableBindingGroups."
+    );
   }
 
   const commandMap = buildFlatCommandMap(activeSource);
@@ -415,6 +570,15 @@ export function parseRkpFile(
     throw new Error("Tệp .rkp không chứa phím tắt hợp lệ.");
   }
 
+  const unknownKeyTokens = Array.from(unknownTokensSet).sort();
+  if (unknownKeyTokens.length > 0) {
+    const preview = unknownKeyTokens.slice(0, 5).join(", ");
+    const suffix = unknownKeyTokens.length > 5 ? "..." : "";
+    parseWarnings.push(
+      `Phát hiện ${unknownKeyTokens.length} mã phím chưa chuẩn hóa (${preview}${suffix}).`
+    );
+  }
+
   return {
     name,
     fileName,
@@ -422,10 +586,13 @@ export function parseRkpFile(
     fullyRemappable,
     warnConflicts,
     warnUnremapped,
+    ...(profileVersion ? { profileVersion } : {}),
     bindingGroups,
     fullyRemappableBindingGroups,
     commandMap,
     gridCommandMap,
+    parseWarnings,
+    unknownKeyTokens,
     parsedAt: new Date().toISOString(),
   };
 }

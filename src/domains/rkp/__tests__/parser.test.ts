@@ -9,6 +9,12 @@ import {
   getMainKeyToken,
   normalizeAoe4Combo,
   formatCodeForFeedback,
+  isRecognizedAoe4KeyToken,
+  analyzeProfileKeyOccupancy,
+  filterFreeKeyEntries,
+  INSPECTABLE_KEYS,
+  analyzeProfileCompatibility,
+  deriveProfileKeyboardOverlay,
 } from "../index";
 import { VALDY_DEFAULT_RKP_CONTENT } from "../data/valdy-default";
 import {
@@ -37,6 +43,9 @@ import {
 } from "../../practice";
 import {
   DEFAULT_PREFERENCES,
+  VALDY_DEFAULT_PROFILE_ID,
+  buildExcludedCommandsPatch,
+  getExcludedCommandsForProfile,
   mergePreferencesWithDefaults,
 } from "../../storage";
 import { DEFAULT_DESKTOP_SIGNALS, resolveDeviceLayout } from "../../device";
@@ -1653,5 +1662,524 @@ describe("Live Hotkey Inspector & Storage Preference Defaults", () => {
     assert.equal(legacyMerged.soundEnabled, false);
     assert.equal(legacyMerged.fullscreenTipDismissed, false);
     assert.equal(legacyMerged.autoFullscreenOnPractice, false);
+    assert.equal(legacyMerged.activeProfileId, VALDY_DEFAULT_PROFILE_ID);
+    assert.deepEqual(legacyMerged.excludedCommandsByProfile, {});
+  });
+});
+
+describe("Free / Unbound Keys Analyzer (Valdy.rkp & Multi-Mode)", () => {
+  const valdy = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+
+  it("covers 100% of bindable TKL keys + Mouse buttons and excludes modifiers/hardware keys", () => {
+    const excludedCodes = new Set([
+      "ControlLeft",
+      "ControlRight",
+      "ShiftLeft",
+      "ShiftRight",
+      "AltLeft",
+      "AltRight",
+      "MetaLeft",
+      "MetaRight",
+      "__fn",
+      "ContextMenu",
+    ]);
+    const tklBindable = [...MAIN_KEYBOARD_ROWS, ...NAV_CLUSTER_ROWS]
+      .flat()
+      .filter((s) => !s.isSpacer && !excludedCodes.has(s.code))
+      .map((s) => s.code);
+
+    const expected = new Set([...tklBindable, "MouseX2", "MouseX1", "MouseMiddle"]);
+    const actual = new Set(INSPECTABLE_KEYS.map((k) => k.code));
+
+    assert.equal(actual.size, expected.size);
+    for (const code of expected) {
+      assert.equal(actual.has(code), true, `Missing inspectable key: ${code}`);
+    }
+    for (const modCode of excludedCodes) {
+      assert.equal(actual.has(modCode), false, `Modifier/hardware key must be excluded: ${modCode}`);
+    }
+  });
+
+  it("analyzes Valdy.rkp bare keys, 3x5 grid, mouse buttons, double-taps, and replay separation with 100% precision", () => {
+    const bare = analyzeProfileKeyOccupancy(valdy, { ctrl: false, shift: false, alt: false });
+    assert.equal(bare.totalKeys, INSPECTABLE_KEYS.length);
+    assert.equal(bare.freeCount + bare.boundCount, bare.totalKeys);
+
+    // Verified FREE bare keys on Valdy.rkp (classicKeys = false, includeReplay = false)
+    for (const freeCode of [
+      "KeyU",
+      "KeyJ",
+      "KeyH",
+      "KeyI",
+      "KeyO",
+      "KeyP",
+      "KeyK",
+      "KeyL",
+      "Semicolon",
+      "Quote",
+      "Period",
+      "Slash",
+      "F7",
+      "F12",
+      "Insert",
+      "Home",
+      "PrintScreen",
+      "ScrollLock",
+      "Minus",
+      "Equal",
+      "Backslash",
+      "Enter",
+    ]) {
+      assert.equal(
+        bare.byCode[freeCode]?.status,
+        "free",
+        `Expected ${freeCode} to be FREE on bare Valdy.rkp`
+      );
+    }
+
+    // 3x5 Grid keys MUST be BOUND on bare press (never falsely marked free)
+    for (const gridCode of [
+      "KeyQ",
+      "KeyW",
+      "KeyE",
+      "KeyR",
+      "KeyT",
+      "KeyA",
+      "KeyS",
+      "KeyD",
+      "KeyF",
+      "KeyG",
+      "KeyZ",
+      "KeyX",
+      "KeyC",
+      "KeyV",
+      "Delete",
+    ]) {
+      assert.equal(bare.byCode[gridCode]?.status, "bound", `Expected grid key ${gridCode} to be BOUND`);
+      assert.equal(
+        bare.byCode[gridCode]?.occupants.some((o) => o.isGrid),
+        true,
+        `Expected ${gridCode} to report isGrid occupant`
+      );
+      // Must NOT include redundant modal_card_row* mirrors
+      assert.equal(
+        bare.byCode[gridCode]?.occupants.some((o) => o.commandId.startsWith("modal_card_")),
+        false
+      );
+    }
+
+    // KeyY = access_secondary_ui_panel without modal_card_row01_column06 duplicate
+    assert.equal(bare.byCode["KeyY"]?.status, "bound");
+    assert.equal(bare.byCode["KeyY"]?.occupants[0]?.commandId, "access_secondary_ui_panel");
+    assert.equal(bare.byCode["KeyY"]?.occupants.length, 1);
+
+    // Mouse buttons accurately bound on bare Valdy.rkp
+    assert.equal(bare.byCode["MouseX2"]?.status, "bound");
+    assert.equal(bare.byCode["MouseX2"]?.occupants[0]?.commandId, "pick_next_scout");
+    assert.equal(bare.byCode["MouseX1"]?.status, "bound");
+    assert.equal(bare.byCode["MouseX1"]?.occupants[0]?.commandId, "focus_selected");
+    assert.equal(bare.byCode["MouseMiddle"]?.status, "bound");
+    assert.equal(bare.byCode["MouseMiddle"]?.occupants[0]?.commandId, "pan");
+
+    // Digit5 includes both single-tap TC and double-tap Capital TC
+    const d5Cmds = bare.byCode["Digit5"]?.occupants.map((o) => o.commandId) ?? [];
+    assert.equal(d5Cmds.includes("select_all_town_centers"), true);
+    assert.equal(d5Cmds.includes("select_focus_capital"), true);
+
+    // Minus & Equal are FREE in live gameplay but carry hud_replay metadata (`slower`/`faster`)
+    assert.equal(bare.byCode["Minus"]?.status, "free");
+    assert.equal(bare.byCode["Minus"]?.replayOccupants[0]?.commandId, "slower");
+    assert.equal(bare.byCode["Equal"]?.status, "free");
+    assert.equal(bare.byCode["Equal"]?.replayOccupants[0]?.commandId, "faster");
+
+    const bareWithReplay = analyzeProfileKeyOccupancy(
+      valdy,
+      { ctrl: false, shift: false, alt: false },
+      { includeReplay: true }
+    );
+    assert.equal(bareWithReplay.byCode["Minus"]?.status, "bound");
+    assert.equal(bareWithReplay.byCode["Equal"]?.status, "bound");
+    assert.equal(bareWithReplay.byCode["KeyU"]?.status, "free");
+  });
+
+  it("analyzes Ctrl, Shift, Alt, and Shift+Alt modifier layers on Valdy.rkp accurately", () => {
+    const ctrl = analyzeProfileKeyOccupancy(valdy, { ctrl: true, shift: false, alt: false });
+    for (const boundCtrl of [
+      "KeyQ",
+      "KeyW",
+      "KeyA",
+      "KeyS",
+      "KeyF",
+      "KeyG",
+      "KeyZ",
+      "Tab",
+      "Digit5",
+      "Backspace",
+      "F1",
+      "F8",
+    ]) {
+      assert.equal(ctrl.byCode[boundCtrl]?.status, "bound", `Expected Ctrl+${boundCtrl} BOUND`);
+    }
+    assert.equal(ctrl.byCode["KeyU"]?.status, "free");
+    assert.equal(ctrl.byCode["KeyU"]?.comboLabel, "Ctrl + U");
+    assert.equal(ctrl.byCode["KeyU"]?.replayOccupants[0]?.commandId, "toggle_ui");
+    assert.equal(ctrl.byCode["KeyJ"]?.status, "free");
+    assert.equal(ctrl.byCode["KeyE"]?.status, "free");
+    assert.equal(ctrl.byCode["MouseX2"]?.status, "free");
+
+    // Turning on includeReplay marks Ctrl+U as BOUND (toggle_ui)
+    const ctrlReplay = analyzeProfileKeyOccupancy(
+      valdy,
+      { ctrl: true, shift: false, alt: false },
+      { includeReplay: true }
+    );
+    assert.equal(ctrlReplay.byCode["KeyU"]?.status, "bound");
+    assert.equal(ctrlReplay.byCode["KeyU"]?.occupants[0]?.isReplay, true);
+
+    // Shift layer: F1..F8 camera recall & Shift+Backquote capture_tool bound; Shift+5 unbound in Valdy!
+    const shift = analyzeProfileKeyOccupancy(valdy, { ctrl: false, shift: true, alt: false });
+    assert.equal(shift.byCode["F1"]?.status, "bound");
+    assert.equal(shift.byCode["F8"]?.status, "bound");
+    assert.equal(shift.byCode["Backquote"]?.status, "bound");
+    assert.equal(shift.byCode["Digit1"]?.status, "bound");
+    assert.equal(shift.byCode["Digit5"]?.status, "free");
+    assert.equal(shift.byCode["KeyU"]?.status, "free");
+
+    // Alt layer: Alt+W/A/S/D secondary camera pan slots & Alt+0..9 global abilities bound
+    const alt = analyzeProfileKeyOccupancy(valdy, { ctrl: false, shift: false, alt: true });
+    for (const panKey of ["KeyW", "KeyA", "KeyS", "KeyD", "Digit1", "Digit0"]) {
+      assert.equal(alt.byCode[panKey]?.status, "bound", `Expected Alt+${panKey} BOUND`);
+    }
+    assert.equal(alt.byCode["KeyU"]?.status, "free");
+    assert.equal(alt.byCode["KeyQ"]?.status, "free");
+
+    // Shift+Alt layer: replay-only bindings stay free by default and bind when includeReplay=true
+    const shiftAlt = analyzeProfileKeyOccupancy(valdy, { ctrl: false, shift: true, alt: true });
+    assert.equal(shiftAlt.byCode["KeyS"]?.status, "free");
+    assert.equal(shiftAlt.byCode["KeyS"]?.comboLabel, "Shift + Alt + S");
+    assert.equal(shiftAlt.byCode["KeyS"]?.replayOccupants[0]?.commandId, "toggle_focus_statistics");
+    const shiftAltReplay = analyzeProfileKeyOccupancy(
+      valdy,
+      { ctrl: false, shift: true, alt: true },
+      { includeReplay: true }
+    );
+    assert.equal(shiftAltReplay.byCode["KeyS"]?.status, "bound");
+  });
+
+  it("respects classicKeys=true and fullyRemappable=true modes and filters free/bound entries accurately", () => {
+    const classicText = VALDY_DEFAULT_RKP_CONTENT.replace(
+      "\tclassicKeys = false,",
+      "\tclassicKeys = true,"
+    );
+    const classicProfile = parseRkpFile(classicText, "Classic.rkp");
+    const classicBare = analyzeProfileKeyOccupancy(classicProfile, {
+      ctrl: false,
+      shift: false,
+      alt: false,
+    });
+    // Modern 3x5 grid excluded in classicKeys mode; classic chat keys included
+    assert.equal(classicBare.byCode["KeyQ"]?.status, "free");
+    assert.equal(classicBare.byCode["Enter"]?.status, "bound");
+    assert.equal(classicBare.byCode["Backslash"]?.status, "bound");
+
+    const classicCtrl = analyzeProfileKeyOccupancy(classicProfile, {
+      ctrl: true,
+      shift: false,
+      alt: false,
+    });
+    assert.equal(classicCtrl.byCode["KeyE"]?.status, "bound");
+    assert.equal(classicCtrl.byCode["KeyE"]?.occupants[0]?.commandId, "ping_question");
+
+    // fullyRemappable = true with a custom building-card binding on KeyU
+    const remappableRkp = parseRkpFile(
+      `profile = {
+        name = "RemapPro",
+        classicKeys = false,
+        fullyRemappable = true,
+        bindingGroups = {},
+        fullyRemappableBindingGroups = {
+          hud_unit_control = {
+            { command = "select_all_town_centers", keycombos = { { combo = "5", event = "Press", repeatCount = -1 } } },
+          },
+          town_center = {
+            { command = "train_villager", keycombos = { { combo = "U", event = "Press", repeatCount = -1 } } },
+          },
+        },
+      }`,
+      "RemapPro.rkp"
+    );
+    const remapBare = analyzeProfileKeyOccupancy(remappableRkp, {
+      ctrl: false,
+      shift: false,
+      alt: false,
+    });
+    assert.equal(remapBare.byCode["Digit5"]?.status, "bound");
+    assert.equal(remapBare.byCode["Digit5"]?.occupants[0]?.isGrid, false);
+    assert.equal(remapBare.byCode["KeyU"]?.status, "bound");
+    assert.equal(remapBare.byCode["KeyU"]?.occupants[0]?.commandId, "train_villager");
+    assert.equal(remapBare.byCode["KeyU"]?.occupants[0]?.isGrid, true);
+    assert.equal(remapBare.byCode["KeyJ"]?.status, "free");
+
+    // Search filtering
+    const bare = analyzeProfileKeyOccupancy(valdy, { ctrl: false, shift: false, alt: false });
+    const allEntries = Object.values(bare.byCode);
+    assert.deepEqual(
+      filterFreeKeyEntries(bare.freeKeys, "u").map((e) => e.code),
+      ["KeyU"]
+    );
+    assert.deepEqual(
+      filterFreeKeyEntries(bare.freeKeys, "f7").map((e) => e.code),
+      ["F7"]
+    );
+    assert.equal(filterFreeKeyEntries(allEntries, "pgup")[0]?.code, "PageUp");
+    assert.equal(filterFreeKeyEntries(allEntries, "m4")[0]?.code, "MouseX1");
+    assert.equal(filterFreeKeyEntries(allEntries, "nha linh")[0]?.code, "Digit6");
+
+    const ctrlEntries = analyzeProfileKeyOccupancy(valdy, {
+      ctrl: true,
+      shift: false,
+      alt: false,
+    }).freeKeys;
+    assert.equal(filterFreeKeyEntries(ctrlEntries, "ctrl+u")[0]?.code, "KeyU");
+  });
+});
+
+describe("Hardened RKP Parser, Key Normalizer, Compatibility & Multi-Profile Storage", () => {
+  const valdy = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
+
+  it("handles UTF-8 BOM, Lua --[[ ]] block comments, future nested fields, bracketed keys, and Relic/VK tokens", () => {
+    const futureRkp = `\uFEFF--[[
+      Block comment with braces { { { and fake profile = { name = "Ignored" }
+    ]]
+    --[=[ Nested-level Lua block comment with ]] inside ]=]
+    profile = {
+      version = "12.4.0",
+      name = "FuturePro",
+      classicKeys = false,
+      fullyRemappable = false,
+      futureMetadata = {
+        nested = { deep = { flags = true } },
+      },
+      bindingGroups = {
+        ["hud_unit_control"] = {
+          {
+            command = "select_all_town_centers",
+            extraMeta = { source = "cloud", tags = { "ranked" } },
+            keycombos = {
+              {
+                combo = "LControl+Return",
+                event = "Press",
+                repeatCount = -1,
+                futureSubTable = { combo = "SHOULD_NOT_OVERRIDE" },
+              },
+            },
+          },
+          {
+            command = "pick_all_barracks",
+            keycombos = {
+              { combo = "MouseButton5", event = "Press", repeatCount = -1 },
+            },
+          },
+          {
+            command = "pick_all_stables",
+            keycombos = {
+              { combo = "RShift+Prior", event = "Press", repeatCount = -1 },
+            },
+          },
+          {
+            command = "pick_all_docks",
+            keycombos = {
+              { combo = "FuturePatchKey99", event = "Press", repeatCount = -1 },
+            },
+          },
+        },
+      },
+    }`;
+
+    const parsed = parseRkpFile(futureRkp, "FuturePro.rkp");
+    assert.equal(parsed.name, "FuturePro");
+    assert.equal(parsed.profileVersion, "12.4.0");
+    assert.equal(parsed.commandMap["select_all_town_centers"]?.primary?.signature, "ctrl+Enter");
+    assert.equal(parsed.commandMap["pick_all_barracks"]?.primary?.code, "MouseX2");
+    assert.equal(parsed.commandMap["pick_all_stables"]?.primary?.signature, "shift+PageUp");
+    assert.deepEqual(parsed.unknownKeyTokens, ["FuturePatchKey99"]);
+    assert.equal(parsed.parseWarnings.length, 1);
+
+    // Additional Relic/VK key normalizer aliases
+    assert.equal(normalizeAoe4Combo("LAlt+Next")?.signature, "alt+PageDown");
+    assert.equal(normalizeAoe4Combo("Capital")?.code, "CapsLock");
+    assert.equal(normalizeAoe4Combo("Back")?.code, "Backspace");
+    assert.equal(normalizeAoe4Combo("Oem3")?.code, "Backquote");
+    assert.equal(normalizeAoe4Combo("Tilde")?.code, "Backquote");
+    assert.equal(normalizeAoe4Combo("Snapshot")?.code, "PrintScreen");
+    assert.equal(normalizeAoe4Combo("Scroll")?.code, "ScrollLock");
+    assert.equal(normalizeAoe4Combo("Add")?.code, "NumpadAdd");
+    assert.equal(normalizeAoe4Combo("Subtract")?.code, "NumpadSubtract");
+    assert.equal(normalizeAoe4Combo("Multiply")?.code, "NumpadMultiply");
+    assert.equal(normalizeAoe4Combo("Divide")?.code, "NumpadDivide");
+    assert.equal(normalizeAoe4Combo("Decimal")?.code, "NumpadDecimal");
+    assert.equal(normalizeAoe4Combo("F13")?.code, "F13");
+    assert.equal(normalizeAoe4Combo("F24")?.code, "F24");
+    assert.equal(normalizeAoe4Combo("MouseButton4")?.code, "MouseX1");
+    assert.equal(isRecognizedAoe4KeyToken("Prior"), true);
+    assert.equal(isRecognizedAoe4KeyToken("FuturePatchKey99"), false);
+  });
+
+  it("rejects empty, binary/UTF-16, truncated, and unclosed-string .rkp files with clear Vietnamese errors", () => {
+    assert.throws(() => parseRkpFile("", "empty.rkp"), /trống/);
+    assert.throws(() => parseRkpFile("   \r\n\t ", "blank.rkp"), /trống/);
+    assert.throws(
+      () => parseRkpFile("p\u0000r\u0000o\u0000f\u0000i\u0000l\u0000e\u0000", "utf16.rkp"),
+      /nhị phân|UTF-16/
+    );
+    assert.throws(
+      () =>
+        parseRkpFile(
+          `profile = { name = "Truncated", bindingGroups = { hud_unit_control = { { command = "select_all_town_centers", keycombos = { { combo = "5" } } }`,
+          "trunc.rkp"
+        ),
+      /cắt cụt|ngoặc đóng/
+    );
+    assert.throws(
+      () =>
+        parseRkpFile(
+          `profile = { name = "Unclosed, bindingGroups = {} }`,
+          "unclosed.rkp"
+        ),
+      /chuỗi ký tự/
+    );
+    assert.throws(
+      () =>
+        parseRkpFile(
+          `--[[ unclosed comment\nprofile = { name = "X" }`,
+          "badcomment.rkp"
+        ),
+      /chú thích khối/
+    );
+  });
+
+  it("computes accurate compatibility reports and dynamic keyboard overlays for custom profiles", () => {
+    const valdyCombos = resolveComboLessons(valdy);
+    const valdyCompat = analyzeProfileCompatibility(valdy, valdy, valdyCombos);
+    assert.equal(valdyCompat.mode, "grid-modern");
+    assert.equal(valdyCompat.catalogBoundCount, valdyCompat.catalogTotalCount);
+    assert.equal(valdyCompat.missingCoreCommands.length, 0);
+    assert.equal(valdyCompat.playableComboCount, 21);
+    assert.equal(valdyCompat.unboundComboCount, 0);
+    assert.equal(valdyCompat.conflictGroups.length, 0);
+    assert.equal(valdyCompat.unknownKeyTokens.length, 0);
+    assert.equal(valdyCompat.warnings.length, 0);
+    assert.equal(deriveProfileKeyboardOverlay(valdy, false), null);
+
+    // Custom profile: TC -> H, Barracks -> U, conflict Stables -> H, unbound Archery Range, extra Docks -> O, unknown token
+    const customRkp = parseRkpFile(
+      `profile = {
+        name = "CustomTest",
+        classicKeys = false,
+        fullyRemappable = false,
+        bindingGroups = {
+          hud_unit_control = {
+            { command = "select_all_town_centers", keycombos = { { combo = "H", event = "Press", repeatCount = -1 } } },
+            { command = "pick_all_barracks", keycombos = { { combo = "U", event = "Press", repeatCount = -1 } } },
+            { command = "pick_all_stables", keycombos = { { combo = "H", event = "Press", repeatCount = -1 } } },
+            { command = "pick_all_archery_range", keycombos = { { combo = "", event = "Press", repeatCount = -1 } } },
+            { command = "pick_all_docks", keycombos = { { combo = "O", event = "Press", repeatCount = -1 } } },
+            { command = "pick_all_siege_workshop", keycombos = { { combo = "WeirdNewKey", event = "Press", repeatCount = -1 } } },
+          },
+          hud_selection_orders = {
+            { command = "pick_next_wood_gatherer", keycombos = { { combo = "Control+W", event = "Press", repeatCount = -1 } } },
+            { command = "pick_next_scout", keycombos = { { combo = "MouseX1", event = "Press", repeatCount = -1 } } },
+          },
+          hud_dynamic_modern = {
+            { command = "command_card_row01_column02", keycombos = { { combo = "W", event = "Press", repeatCount = -1 } } },
+            { command = "command_card_row01_column03", keycombos = { { combo = "E", event = "Press", repeatCount = -1 } } },
+          },
+        },
+      }`,
+      "CustomTest.rkp"
+    );
+
+    const customCombos = resolveComboLessons(customRkp);
+    const customCompat = analyzeProfileCompatibility(customRkp, valdy, customCombos);
+    assert.equal(customCompat.mode, "grid-modern");
+    assert.equal(customCompat.missingCoreCommands.includes("pick_all_archery_range"), true);
+    assert.ok(customCompat.extraCommandCount >= 1);
+    assert.ok(customCompat.unboundComboCount > 0);
+    assert.deepEqual(customCompat.unknownKeyTokens, ["WeirdNewKey"]);
+    assert.equal(
+      customCompat.conflictGroups.some(
+        (g) =>
+          g.signature === "KeyH" &&
+          g.commands.includes("select_all_town_centers") &&
+          g.commands.includes("pick_all_stables")
+      ),
+      true
+    );
+    assert.ok(customCompat.warnings.length >= 3);
+
+    const overlay = deriveProfileKeyboardOverlay(customRkp, true);
+    assert.ok(overlay);
+    assert.ok(
+      overlay["KeyH"]?.shortHint === "Nhà chính" ||
+        overlay["KeyH"]?.shortHint === "Chuồng ngựa"
+    );
+    assert.ok(
+      overlay["KeyH"]?.commandId === "select_all_town_centers" ||
+        overlay["KeyH"]?.commandId === "pick_all_stables"
+    );
+    assert.equal(overlay["KeyU"]?.commandId, "pick_all_barracks");
+    assert.equal(overlay["KeyU"]?.shortHint, "Nhà lính");
+    assert.equal(overlay["KeyU"]?.requiresCtrl, false);
+    assert.equal(overlay["KeyO"]?.commandId, "pick_all_docks");
+    assert.equal(overlay["KeyO"]?.shortHint, "Bến tàu");
+    assert.equal(overlay["KeyW"]?.commandId, "pick_next_wood_gatherer");
+    assert.equal(overlay["KeyW"]?.requiresCtrl, true);
+    assert.equal(overlay["KeyW"]?.zone, "grid-core");
+    assert.equal(overlay["KeyE"]?.zone, "grid-core");
+    assert.equal(overlay["KeyE"]?.shortHint, "");
+    assert.equal(overlay["MouseX1"]?.commandId, "pick_next_scout");
+    assert.equal(overlay["MouseX1"]?.shortHint, "Do thám");
+    // Digit5 is NOT hardcoded to Valdy on this custom profile
+    assert.equal(overlay["Digit5"], undefined);
+  });
+
+  it("merges multi-profile preference defaults and isolates per-profile exclusions safely", () => {
+    const merged = mergePreferencesWithDefaults({
+      id: "prefs",
+      excludedCommands: ["select_all", "ping_attack"],
+      activeProfileId: "custom-abc",
+      excludedCommandsByProfile: {
+        "custom-abc": ["pick_next_keep"],
+        [VALDY_DEFAULT_PROFILE_ID]: ["should_be_stripped"],
+      },
+    });
+
+    assert.equal(merged.activeProfileId, "custom-abc");
+    assert.deepEqual(merged.excludedCommands, ["select_all", "ping_attack"]);
+    assert.deepEqual(merged.excludedCommandsByProfile, {
+      "custom-abc": ["pick_next_keep"],
+    });
+
+    // Valdy reads/writes legacy excludedCommands; custom profile reads/writes excludedCommandsByProfile
+    assert.deepEqual(
+      getExcludedCommandsForProfile(merged, VALDY_DEFAULT_PROFILE_ID),
+      ["select_all", "ping_attack"]
+    );
+    assert.deepEqual(
+      getExcludedCommandsForProfile(merged, "custom-abc"),
+      ["pick_next_keep"]
+    );
+    assert.equal(getExcludedCommandsForProfile(merged, "custom-new"), null);
+
+    const valdyPatch = buildExcludedCommandsPatch(merged, VALDY_DEFAULT_PROFILE_ID, ["foo"]);
+    assert.deepEqual(valdyPatch, { excludedCommands: ["foo"] });
+
+    const customPatch = buildExcludedCommandsPatch(merged, "custom-new", ["bar"]);
+    assert.deepEqual(customPatch, {
+      excludedCommandsByProfile: {
+        "custom-abc": ["pick_next_keep"],
+        "custom-new": ["bar"],
+      },
+    });
   });
 });

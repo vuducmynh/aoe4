@@ -18,10 +18,12 @@ import {
   ArrowRight01Icon,
   CancelCircleIcon,
   CheckmarkCircle02Icon,
+  Download01Icon,
   FlashIcon,
   KeyboardIcon,
   PlayIcon,
   Settings02Icon,
+  SlidersHorizontalIcon,
 } from "@hugeicons/core-free-icons";
 import {
   COMMANDS_CATALOG,
@@ -102,12 +104,14 @@ function LearnHubInner({
   initialTab: LearnSubMode;
   initialCmd: string | null;
 }) {
-  const { activeProfile, resolvedCombos, excludedSet } = useProfile();
+  const { activeProfile, activeProfileId, resolvedCombos, excludedSet } =
+    useProfile();
   const { preferences, toggleSettingChecked } = usePreferences();
   const masteryMap = useMastery();
 
   const device = useDeviceProfile();
   const isTouch = device.inputModality === "touch";
+  const profileKey = `${activeProfileId}|${activeProfile.parsedAt}`;
 
   const [activeTab, setActiveTab] = useState<LearnSubMode>(initialTab);
   const [selectedCategory, setSelectedCategory] = useState<
@@ -122,24 +126,49 @@ function LearnHubInner({
     resolvedCombos[0]?.id ?? "macro-no-look-villager"
   );
 
-  // Active muscle-memory state for Tab 1 (Single Keys)
-  const [atlasFeedback, setAtlasFeedback] =
-    useState<AtlasFeedback>(IDLE_ATLAS_FEEDBACK);
-  const [atlasMissCount, setAtlasMissCount] = useState(0);
+  // Active muscle-memory state for Tab 1 (Single Keys), scoped by profileKey
+  const [atlasRun, setAtlasRun] = useState<{
+    profileKey: string;
+    feedback: AtlasFeedback;
+    missCount: number;
+  }>({
+    profileKey,
+    feedback: IDLE_ATLAS_FEEDBACK,
+    missCount: 0,
+  });
   const [practicedKeys, setPracticedKeys] = useState<Set<string>>(
     () => new Set()
   );
 
-  // Active muscle-memory state for Tab 2 (Combos)
-  const [playingStepIdx, setPlayingStepIdx] = useState<number | null>(null);
-  const [comboStepIdx, setComboStepIdx] = useState(0);
-  const [comboStatus, setComboStatus] = useState<ComboLearnStatus>("ready");
-  const [comboWrongInfo, setComboWrongInfo] = useState<{
-    label: string;
-    code: string;
-    missingModifiers?: ("Ctrl" | "Shift" | "Alt")[];
-  } | null>(null);
-  const [comboMissCount, setComboMissCount] = useState(0);
+  // Active muscle-memory state for Tab 2 (Combos), scoped by profileKey + comboId
+  const [demoState, setDemoState] = useState<{
+    profileKey: string;
+    comboId: string;
+    stepIdx: number | null;
+  }>({
+    profileKey,
+    comboId: "",
+    stepIdx: null,
+  });
+  const [comboRun, setComboRun] = useState<{
+    profileKey: string;
+    comboId: string;
+    stepIdx: number;
+    status: ComboLearnStatus;
+    wrongInfo: {
+      label: string;
+      code: string;
+      missingModifiers?: ("Ctrl" | "Shift" | "Alt")[];
+    } | null;
+    missCount: number;
+  }>({
+    profileKey,
+    comboId: "",
+    stepIdx: 0,
+    status: "ready",
+    wrongInfo: null,
+    missCount: 0,
+  });
   const [practicedCombos, setPracticedCombos] = useState<Set<string>>(
     () => new Set()
   );
@@ -177,16 +206,20 @@ function LearnHubInner({
 
   const cancelTransitions = useCallback(() => {
     clearTimersAndRefs();
-    setPlayingStepIdx(null);
+    setDemoState((prev) =>
+      prev.stepIdx === null ? prev : { ...prev, stepIdx: null }
+    );
     clearStickyRef.current();
   }, [clearTimersAndRefs]);
 
-  // Cancel any in-flight timers if activeProfile changes or component unmounts
+  // Cancel any in-flight timers & sticky modifiers whenever profile changes or component unmounts
   useEffect(() => {
+    clearTimersAndRefs();
+    clearStickyRef.current();
     return () => {
       clearTimersAndRefs();
     };
-  }, [activeProfile, clearTimersAndRefs]);
+  }, [profileKey, clearTimersAndRefs]);
 
   const learnItems = useMemo(() => {
     const items: Array<{
@@ -194,13 +227,30 @@ function LearnHubInner({
       combos: NormalizedKeyCombo[];
       primary: NormalizedKeyCombo | null;
     }> = [];
+    const seen = new Set<string>();
     for (const meta of Object.values(COMMANDS_CATALOG)) {
+      seen.add(meta.command);
       if (excludedSet.has(meta.command)) continue;
       const combos = resolveCommandCombos(activeProfile, meta.command);
       if (combos.length === 0) continue;
       items.push({ meta, combos, primary: combos[0] ?? null });
     }
-    return items.sort((a, b) => a.meta.priority - b.meta.priority);
+    for (const [cmdId, binding] of Object.entries(activeProfile.commandMap)) {
+      if (seen.has(cmdId)) continue;
+      if (excludedSet.has(cmdId)) continue;
+      if (binding.combos.length === 0) continue;
+      items.push({
+        meta: getCommandMeta(cmdId, binding.group),
+        combos: binding.combos,
+        primary: binding.combos[0] ?? null,
+      });
+    }
+    return items.sort((a, b) => {
+      if (a.meta.priority !== b.meta.priority) {
+        return a.meta.priority - b.meta.priority;
+      }
+      return a.meta.nameVi.localeCompare(b.meta.nameVi, "vi");
+    });
   }, [activeProfile, excludedSet]);
 
   const categoryOptions = useMemo<PillSelectOption[]>(() => {
@@ -221,8 +271,26 @@ function LearnHubInner({
         });
       }
     }
+    const extraCount = learnItems.filter(
+      (item) => item.meta.category === "utility-excluded"
+    ).length;
+    if (extraCount > 0) {
+      opts.push({
+        id: "utility-excluded",
+        label: "Phím bổ sung (.rkp)",
+        badge: `${extraCount}`,
+        searchTerms: ["bo sung", "extra", "rkp", "custom"],
+      });
+    }
     return opts;
   }, [learnItems]);
+
+  // Fall back to "all" gracefully if chosen category has 0 bound commands in the active profile
+  const effectiveCategory: TacticalCategoryId | "all" =
+    selectedCategory === "all" ||
+    learnItems.some((item) => item.meta.category === selectedCategory)
+      ? selectedCategory
+      : "all";
 
   const comboOptions = useMemo<PillSelectOption[]>(
     () =>
@@ -241,13 +309,18 @@ function LearnHubInner({
 
   const filteredItems = useMemo(() => {
     const byCat =
-      selectedCategory === "all"
+      effectiveCategory === "all"
         ? learnItems
-        : learnItems.filter((item) => item.meta.category === selectedCategory);
+        : learnItems.filter((item) => item.meta.category === effectiveCategory);
     return filterAndSortFuzzy(byCat, atlasQuery, (item) =>
       getCommandSearchFields(item.meta, item.primary?.displayLabel)
     );
-  }, [learnItems, selectedCategory, atlasQuery]);
+  }, [learnItems, effectiveCategory, atlasQuery]);
+
+  const unboundComboCount = useMemo(
+    () => resolvedCombos.filter((c) => c.hasUnboundStep).length,
+    [resolvedCombos]
+  );
 
   const filteredCombos = useMemo(
     () => filterAndSortFuzzy(resolvedCombos, comboQuery, getComboSearchFields),
@@ -286,12 +359,20 @@ function LearnHubInner({
   }, [activeProfile, excludedSet, initialCmd, learnItems, selectedCommandId]);
 
   const activeAtlasFeedback = useMemo<AtlasFeedback>(() => {
-    if (atlasFeedback.kind === "idle") return IDLE_ATLAS_FEEDBACK;
-    if (atlasFeedback.commandId !== inspectedItem.meta.command) {
+    if (atlasRun.profileKey !== profileKey) return IDLE_ATLAS_FEEDBACK;
+    if (atlasRun.feedback.kind === "idle") return IDLE_ATLAS_FEEDBACK;
+    if (atlasRun.feedback.commandId !== inspectedItem.meta.command) {
       return IDLE_ATLAS_FEEDBACK;
     }
-    return atlasFeedback;
-  }, [atlasFeedback, inspectedItem.meta.command]);
+    return atlasRun.feedback;
+  }, [atlasRun, inspectedItem.meta.command, profileKey]);
+
+  const atlasMissCount =
+    atlasRun.profileKey === profileKey &&
+    atlasRun.feedback.kind === "wrong" &&
+    atlasRun.feedback.commandId === inspectedItem.meta.command
+      ? atlasRun.missCount
+      : 0;
 
   const selectedCombo: ResolvedComboLesson | undefined = useMemo(
     () =>
@@ -299,31 +380,52 @@ function LearnHubInner({
     [resolvedCombos, selectedComboId]
   );
 
-  const safeComboStepIdx =
-    selectedCombo && comboStepIdx < selectedCombo.steps.length
-      ? comboStepIdx
-      : 0;
+  const selectedComboKeyId = selectedCombo?.id ?? "";
+  const effectiveComboRun =
+    comboRun.profileKey === profileKey &&
+    comboRun.comboId === selectedComboKeyId &&
+    selectedCombo &&
+    comboRun.stepIdx < selectedCombo.steps.length
+      ? comboRun
+      : {
+          profileKey,
+          comboId: selectedComboKeyId,
+          stepIdx: 0,
+          status: "ready" as ComboLearnStatus,
+          wrongInfo: null,
+          missCount: 0,
+        };
+
+  const safeComboStepIdx = effectiveComboRun.stepIdx;
+  const comboStatus = effectiveComboRun.status;
+  const comboWrongInfo = effectiveComboRun.wrongInfo;
+  const comboMissCount = effectiveComboRun.missCount;
+  const playingStepIdx =
+    demoState.profileKey === profileKey &&
+    demoState.comboId === selectedComboKeyId &&
+    !selectedCombo?.hasUnboundStep
+      ? demoState.stepIdx
+      : null;
+
   const activeComboStep = selectedCombo?.steps[safeComboStepIdx];
 
   const selectAtlasCommand = useCallback(
     (cmdId: string, scrollTop = false) => {
       cancelTransitions();
       setSelectedCommandId(cmdId);
-      setAtlasFeedback(IDLE_ATLAS_FEEDBACK);
-      setAtlasMissCount(0);
+      setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
       if (scrollTop && typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
-    [cancelTransitions]
+    [cancelTransitions, profileKey]
   );
 
   const handleCategoryChange = useCallback(
     (nextCat: TacticalCategoryId | "all") => {
       cancelTransitions();
       setSelectedCategory(nextCat);
-      setAtlasFeedback(IDLE_ATLAS_FEEDBACK);
-      setAtlasMissCount(0);
+      setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
       const nextList =
         nextCat === "all"
           ? learnItems
@@ -335,7 +437,7 @@ function LearnHubInner({
         setSelectedCommandId(nextList[0].meta.command);
       }
     },
-    [cancelTransitions, inspectedItem.meta.command, learnItems]
+    [cancelTransitions, inspectedItem.meta.command, learnItems, profileKey]
   );
 
   const stepAtlasBy = useCallback(
@@ -359,15 +461,19 @@ function LearnHubInner({
     (comboId: string, scrollTop = false) => {
       cancelTransitions();
       setSelectedComboId(comboId);
-      setComboStepIdx(0);
-      setComboStatus("ready");
-      setComboWrongInfo(null);
-      setComboMissCount(0);
+      setComboRun({
+        profileKey,
+        comboId,
+        stepIdx: 0,
+        status: "ready",
+        wrongInfo: null,
+        missCount: 0,
+      });
       if (scrollTop && typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     },
-    [cancelTransitions]
+    [cancelTransitions, profileKey]
   );
 
   const stepComboBy = useCallback(
@@ -387,14 +493,23 @@ function LearnHubInner({
 
   const startDemoPlayback = useCallback(
     (fromStep = 0) => {
+      if (!selectedCombo || selectedCombo.hasUnboundStep) return;
       cancelTransitions();
-      setComboStepIdx(0);
-      setComboStatus("ready");
-      setComboWrongInfo(null);
-      setComboMissCount(0);
-      setPlayingStepIdx(fromStep);
+      setComboRun({
+        profileKey,
+        comboId: selectedCombo.id,
+        stepIdx: 0,
+        status: "ready",
+        wrongInfo: null,
+        missCount: 0,
+      });
+      setDemoState({
+        profileKey,
+        comboId: selectedCombo.id,
+        stepIdx: fromStep,
+      });
     },
-    [cancelTransitions]
+    [cancelTransitions, profileKey, selectedCombo]
   );
 
   // Active typing handler for Single Keys
@@ -422,13 +537,19 @@ function LearnHubInner({
 
       if (result.status === "awaiting-double-tap") {
         playPracticeSound("tap", soundEnabledRef.current);
-        setAtlasFeedback({ kind: "awaiting-double-tap", commandId: cmdId });
+        setAtlasRun({
+          profileKey,
+          feedback: { kind: "awaiting-double-tap", commandId: cmdId },
+          missCount: 0,
+        });
         doubleTapResetRef.current = window.setTimeout(() => {
           doubleTapResetRef.current = null;
           doubleTapRef.current = null;
-          setAtlasFeedback((prev) =>
-            prev.kind === "awaiting-double-tap" && prev.commandId === cmdId
-              ? IDLE_ATLAS_FEEDBACK
+          setAtlasRun((prev) =>
+            prev.profileKey === profileKey &&
+            prev.feedback.kind === "awaiting-double-tap" &&
+            prev.feedback.commandId === cmdId
+              ? { ...prev, feedback: IDLE_ATLAS_FEEDBACK }
               : prev
           );
         }, DOUBLE_TAP_WINDOW_MS);
@@ -437,12 +558,15 @@ function LearnHubInner({
 
       if (result.status === "correct") {
         playPracticeSound("correct", soundEnabledRef.current);
-        setAtlasFeedback({
-          kind: "correct",
-          commandId: cmdId,
-          matched: result.matchedCombo,
+        setAtlasRun({
+          profileKey,
+          feedback: {
+            kind: "correct",
+            commandId: cmdId,
+            matched: result.matchedCombo,
+          },
+          missCount: 0,
         });
-        setAtlasMissCount(0);
         setPracticedKeys((prev) => new Set(prev).add(cmdId));
         atlasTransitioningRef.current = true;
         atlasTimerRef.current = window.setTimeout(() => {
@@ -452,17 +576,28 @@ function LearnHubInner({
         }, 460);
       } else {
         playPracticeSound("wrong", soundEnabledRef.current);
-        setAtlasMissCount((c) => c + 1);
-        setAtlasFeedback({
-          kind: "wrong",
-          commandId: cmdId,
-          pressedLabel: result.pressedLabel,
-          pressedCode: result.pressedCode,
-          missingModifiers: result.missingModifiers,
+        setAtlasRun((prev) => {
+          const prevMisses =
+            prev.profileKey === profileKey &&
+            prev.feedback.kind === "wrong" &&
+            prev.feedback.commandId === cmdId
+              ? prev.missCount
+              : 0;
+          return {
+            profileKey,
+            feedback: {
+              kind: "wrong",
+              commandId: cmdId,
+              pressedLabel: result.pressedLabel,
+              pressedCode: result.pressedCode,
+              missingModifiers: result.missingModifiers,
+            },
+            missCount: prevMisses + 1,
+          };
         });
       }
     },
-    [inspectedItem, stepAtlasBy]
+    [inspectedItem, profileKey, stepAtlasBy]
   );
 
   // Active typing handler for Combos
@@ -489,7 +624,11 @@ function LearnHubInner({
       if (result.status === "ignore") return;
 
       if (playingStepIdx !== null) {
-        setPlayingStepIdx(null);
+        setDemoState({
+          profileKey,
+          comboId: selectedCombo.id,
+          stepIdx: null,
+        });
       }
 
       if (doubleTapResetRef.current !== null) {
@@ -499,52 +638,92 @@ function LearnHubInner({
 
       if (result.status === "awaiting-double-tap") {
         playPracticeSound("tap", soundEnabledRef.current);
-        setComboStatus("awaiting-double-tap");
+        setComboRun({
+          profileKey,
+          comboId: selectedCombo.id,
+          stepIdx: safeComboStepIdx,
+          status: "awaiting-double-tap",
+          wrongInfo: null,
+          missCount: comboMissCount,
+        });
         doubleTapResetRef.current = window.setTimeout(() => {
           doubleTapResetRef.current = null;
           doubleTapRef.current = null;
-          setComboStatus((prev) =>
-            prev === "awaiting-double-tap" ? "ready" : prev
+          setComboRun((prev) =>
+            prev.profileKey === profileKey &&
+            prev.comboId === selectedCombo.id &&
+            prev.status === "awaiting-double-tap"
+              ? { ...prev, status: "ready" }
+              : prev
           );
         }, DOUBLE_TAP_WINDOW_MS);
         return;
       }
 
       if (result.status === "correct") {
-        setComboWrongInfo(null);
-        setComboMissCount(0);
         const isLast = safeComboStepIdx >= selectedCombo.steps.length - 1;
         if (isLast) {
           playPracticeSound("combo-complete", soundEnabledRef.current);
-          setComboStatus("completed");
+          setComboRun({
+            profileKey,
+            comboId: selectedCombo.id,
+            stepIdx: safeComboStepIdx,
+            status: "completed",
+            wrongInfo: null,
+            missCount: 0,
+          });
           setPracticedCombos((prev) => new Set(prev).add(selectedCombo.id));
           comboTransitioningRef.current = true;
           comboTimerRef.current = window.setTimeout(() => {
             comboTimerRef.current = null;
             comboTransitioningRef.current = false;
             clearStickyRef.current();
-            setComboStepIdx(0);
-            setComboStatus("ready");
+            setComboRun({
+              profileKey,
+              comboId: selectedCombo.id,
+              stepIdx: 0,
+              status: "ready",
+              wrongInfo: null,
+              missCount: 0,
+            });
             doubleTapRef.current = null;
           }, 850);
         } else {
           playPracticeSound("step", soundEnabledRef.current, safeComboStepIdx);
           clearStickyRef.current();
-          setComboStepIdx(safeComboStepIdx + 1);
-          setComboStatus("ready");
+          setComboRun({
+            profileKey,
+            comboId: selectedCombo.id,
+            stepIdx: safeComboStepIdx + 1,
+            status: "ready",
+            wrongInfo: null,
+            missCount: 0,
+          });
         }
       } else {
         playPracticeSound("wrong", soundEnabledRef.current);
-        setComboMissCount((c) => c + 1);
-        setComboWrongInfo({
-          label: result.pressedLabel,
-          code: result.pressedCode,
-          missingModifiers: result.missingModifiers,
+        setComboRun({
+          profileKey,
+          comboId: selectedCombo.id,
+          stepIdx: safeComboStepIdx,
+          status: "wrong",
+          wrongInfo: {
+            label: result.pressedLabel,
+            code: result.pressedCode,
+            missingModifiers: result.missingModifiers,
+          },
+          missCount: comboMissCount + 1,
         });
-        setComboStatus("wrong");
       }
     },
-    [activeComboStep, playingStepIdx, safeComboStepIdx, selectedCombo]
+    [
+      activeComboStep,
+      comboMissCount,
+      playingStepIdx,
+      profileKey,
+      safeComboStepIdx,
+      selectedCombo,
+    ]
   );
 
   const expectedCombos = useMemo(() => {
@@ -596,19 +775,39 @@ function LearnHubInner({
 
   // Step-by-step animated playback for Combos (strictly scoped to activeTab === "combos")
   useEffect(() => {
-    if (activeTab !== "combos" || playingStepIdx === null || !selectedCombo) {
+    if (
+      activeTab !== "combos" ||
+      playingStepIdx === null ||
+      !selectedCombo ||
+      selectedCombo.hasUnboundStep
+    ) {
       return;
     }
+    const activeComboId = selectedCombo.id;
     if (playingStepIdx >= selectedCombo.steps.length) {
-      const resetTimer = window.setTimeout(() => setPlayingStepIdx(null), 650);
+      const resetTimer = window.setTimeout(
+        () =>
+          setDemoState((prev) =>
+            prev.profileKey === profileKey && prev.comboId === activeComboId
+              ? { ...prev, stepIdx: null }
+              : prev
+          ),
+        650
+      );
       return () => window.clearTimeout(resetTimer);
     }
     playPracticeSound("step", soundEnabledRef.current, playingStepIdx);
     const timer = window.setTimeout(() => {
-      setPlayingStepIdx((prev) => (prev === null ? null : prev + 1));
+      setDemoState((prev) =>
+        prev.profileKey === profileKey &&
+        prev.comboId === activeComboId &&
+        prev.stepIdx !== null
+          ? { ...prev, stepIdx: prev.stepIdx + 1 }
+          : prev
+      );
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [activeTab, playingStepIdx, selectedCombo]);
+  }, [activeTab, playingStepIdx, profileKey, selectedCombo]);
 
   // Memoized keyboard highlight props — pass EMPTY_COMBOS during "correct"/"completed" flash
   const atlasTargetCombos = useMemo(
@@ -786,10 +985,12 @@ function LearnHubInner({
     (next: LearnSubMode) => {
       cancelTransitions();
       setActiveTab(next);
-      setAtlasFeedback(IDLE_ATLAS_FEEDBACK);
-      setComboStatus((prev) => (prev === "completed" ? "ready" : prev));
+      setAtlasRun({ profileKey, feedback: IDLE_ATLAS_FEEDBACK, missCount: 0 });
+      setComboRun((prev) =>
+        prev.status === "completed" ? { ...prev, status: "ready" } : prev
+      );
     },
-    [cancelTransitions]
+    [cancelTransitions, profileKey]
   );
 
   const difficultyMeta = selectedCombo
@@ -864,7 +1065,7 @@ function LearnHubInner({
             {activeTab === "atlas" && (
               <PillSelect
                 ariaLabel="Lọc theo nhóm phím"
-                value={selectedCategory}
+                value={effectiveCategory}
                 options={categoryOptions}
                 onChange={(id) =>
                   handleCategoryChange(id as TacticalCategoryId | "all")
@@ -884,11 +1085,23 @@ function LearnHubInner({
                   highlight
                   className="max-w-[210px] sm:max-w-[230px]"
                 />
-                <AppTooltip content="Xem minh họa tự động từng bước">
+                <AppTooltip
+                  content={
+                    selectedCombo.hasUnboundStep
+                      ? "Combo này có bước chưa gán phím trong hồ sơ hiện tại"
+                      : "Xem minh họa tự động từng bước"
+                  }
+                >
                   <button
                     type="button"
+                    disabled={selectedCombo.hasUnboundStep}
                     onClick={() => startDemoPlayback(0)}
-                    className="touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/75 px-2.5 text-xs font-semibold leading-none text-foreground transition-colors hover:border-amber-400/60 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className={cn(
+                      "touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold leading-none transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      selectedCombo.hasUnboundStep
+                        ? "cursor-not-allowed border-border/60 bg-background/40 text-muted opacity-55"
+                        : "cursor-pointer border-border bg-background/75 text-foreground hover:border-amber-400/60"
+                    )}
                   >
                     <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={2.1} />
                     <span>Minh họa</span>
@@ -964,8 +1177,8 @@ function LearnHubInner({
                 </AppTooltip>
                 {selectedCombo &&
                   (selectedCombo.hasUnboundStep ? (
-                    <span className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-border bg-background/50 px-2.5 text-xs font-semibold text-muted">
-                      Thiếu phím .rkp
+                    <span className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-amber-400/50 bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      Thiếu phím trong hồ sơ
                     </span>
                   ) : (
                     <Link
@@ -984,9 +1197,21 @@ function LearnHubInner({
             )}
 
             {activeTab === "settings" && (
-              <span className="shrink-0 whitespace-nowrap pr-1 font-mono text-xs font-bold text-amber-500">
-                {checkedCount}/{totalSettings} ({settingsProgress}%)
-              </span>
+              <div className="flex shrink-0 items-center gap-2">
+                <AppTooltip content="Tải tệp hồ sơ phím Valdy.rkp gốc của Valdemar để nạp vào game AOE4">
+                  <a
+                    href="/profiles/Valdy.rkp"
+                    download="Valdy.rkp"
+                    className="touch-key inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-amber-400/60 bg-amber-500/15 px-2.5 text-xs font-bold text-amber-700 transition-colors hover:bg-amber-500 hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-300"
+                  >
+                    <HugeiconsIcon icon={Download01Icon} size={14} strokeWidth={2.1} />
+                    <span>Tải Valdy.rkp</span>
+                  </a>
+                </AppTooltip>
+                <span className="shrink-0 whitespace-nowrap pr-1 font-mono text-xs font-bold text-amber-500">
+                  {checkedCount}/{totalSettings} ({settingsProgress}%)
+                </span>
+              </div>
             )}
           </>
         }
@@ -1182,6 +1407,24 @@ function LearnHubInner({
               />
             </div>
 
+            {filteredItems.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border bg-surface/60 px-6 py-8 text-center">
+                <p className="text-xs font-semibold text-muted">
+                  {learnItems.length === 0
+                    ? "Hồ sơ hiện tại chưa có phím nào được gán hoặc đang bật."
+                    : "Không tìm thấy phím phù hợp."}
+                </p>
+                {learnItems.length === 0 && (
+                  <Link
+                    href="/learn?drawer=profile"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-bold text-slate-950 transition-colors hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <HugeiconsIcon icon={SlidersHorizontalIcon} size={13} />
+                    Mở hồ sơ .rkp
+                  </Link>
+                )}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredItems.map(({ meta, primary }) => {
                 const active = meta.command === inspectedItem.meta.command;
@@ -1266,6 +1509,7 @@ function LearnHubInner({
                 );
               })}
             </div>
+            )}
           </section>
         </>
       )}
@@ -1392,7 +1636,9 @@ function LearnHubInner({
               }
               isWrong={playingStepIdx === null && comboStatus === "wrong"}
               playingStepIdx={playingStepIdx}
-              onStepClick={startDemoPlayback}
+              onStepClick={
+                selectedCombo.hasUnboundStep ? undefined : startDemoPlayback
+              }
             />
           </ArenaStage>
 
@@ -1411,11 +1657,16 @@ function LearnHubInner({
           {/* === CLEARLY SEPARATED BELOW-THE-FOLD COMBO CATALOG === */}
           <section className="mt-6 space-y-3 border-t border-border/70 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-muted">
                   Tất cả {resolvedCombos.length} Combo Valdemar (
                   {filteredCombos.length})
                 </span>
+                {unboundComboCount > 0 && (
+                  <span className="rounded-md border border-amber-400/45 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    {unboundComboCount} thiếu phím trong hồ sơ
+                  </span>
+                )}
                 <span className="hidden text-[11px] text-muted/80 sm:inline">
                   · Chọn bài để đẩy lên vùng tập ở trên
                 </span>
@@ -1428,6 +1679,11 @@ function LearnHubInner({
               />
             </div>
 
+            {filteredCombos.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-surface/60 px-6 py-8 text-center text-xs font-semibold text-muted">
+                Không tìm thấy combo phù hợp.
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filteredCombos.map((combo) => {
                 const selected = combo.id === selectedCombo.id;
@@ -1437,6 +1693,9 @@ function LearnHubInner({
                 const stepChainText = combo.steps
                   .map((s) => s.primary?.shortLabel ?? "?")
                   .join(" → ");
+                const missingStepLabels = combo.hasUnboundStep
+                  ? combo.steps.filter((s) => s.isUnbound).map((s) => s.labelVi)
+                  : [];
                 return (
                   <AppTooltip
                     key={combo.id}
@@ -1459,7 +1718,7 @@ function LearnHubInner({
                         </div>
                         {combo.hasUnboundStep ? (
                           <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-amber-600 dark:text-amber-300">
-                            Một số phím trong combo này chưa được gán trong hồ sơ .rkp hiện tại.
+                            Thiếu phím trong hồ sơ: {missingStepLabels.join(", ")}
                           </p>
                         ) : (
                           combo.proTipVi && (
@@ -1500,7 +1759,7 @@ function LearnHubInner({
                         </div>
                         {combo.hasUnboundStep ? (
                           <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                            Thiếu phím
+                            Thiếu phím trong hồ sơ
                           </span>
                         ) : (
                           done && (
@@ -1530,6 +1789,7 @@ function LearnHubInner({
                 );
               })}
             </div>
+            )}
           </section>
         </>
       )}

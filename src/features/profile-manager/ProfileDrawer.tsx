@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Alert, Button, Switch } from "@heroui/react";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -10,6 +11,7 @@ import {
   Delete02Icon,
   Download01Icon,
   FileUploadIcon,
+  KeyboardIcon,
   RefreshIcon,
 } from "@hugeicons/core-free-icons";
 import {
@@ -17,11 +19,12 @@ import {
   getCommandSearchFields,
   isSystemNoiseCommand,
 } from "@/domains/aoe4";
-import { diffRkpProfiles } from "@/domains/rkp";
+import { diffRkpProfiles, type ProfileCompatibilityMode } from "@/domains/rkp";
 import {
   useMasteryActions,
   usePreferences,
   useProfile,
+  type SavedProfileSummary,
 } from "@/features/app-shell/AppProvider";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
@@ -34,6 +37,12 @@ const AOE4_PROFILES_WIN_PATH =
   "%USERPROFILE%\\Documents\\My Games\\Age of Empires IV\\keyBindingProfiles";
 const MAX_RKP_FILE_BYTES = 5 * 1024 * 1024;
 
+const MODE_SHORT_LABEL: Record<ProfileCompatibilityMode, string> = {
+  "grid-modern": "Grid",
+  "grid-classic": "Classic",
+  "fully-remappable": "Remappable",
+};
+
 export function ProfileDrawer({
   open,
   onClose,
@@ -44,10 +53,16 @@ export function ProfileDrawer({
   const {
     defaultProfile,
     activeProfile,
+    activeProfileId,
     isCustomProfile,
+    customProfiles,
+    savedProfiles,
+    compatibilityReport,
     excludedSet,
     importCustomRkp,
-    resetToDefaultValdy,
+    switchProfile,
+    deleteCustomProfile,
+    getProfileDownloadInfo,
     toggleExcludeCommand,
     resetExclusionsToDefault,
   } = useProfile();
@@ -62,6 +77,7 @@ export function ProfileDrawer({
   const [isDragging, setIsDragging] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [confirmClearMastery, setConfirmClearMastery] = useState(false);
+  const [showDiffList, setShowDiffList] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<{
     type: "success" | "error";
     text: string;
@@ -92,6 +108,13 @@ export function ProfileDrawer({
     if (!isCustomProfile) return null;
     return diffRkpProfiles(defaultProfile, activeProfile);
   }, [activeProfile, defaultProfile, isCustomProfile]);
+
+  const visibleDiffItems = useMemo(() => {
+    if (!profileDiff) return [];
+    return [...profileDiff.changed, ...profileDiff.added, ...profileDiff.removed].filter(
+      (d) => !isSystemNoiseCommand(d.command, d.group)
+    );
+  }, [profileDiff]);
 
   const allCommands = useMemo(() => {
     const rows: Array<{
@@ -155,16 +178,22 @@ export function ProfileDrawer({
     if (file.size > MAX_RKP_FILE_BYTES) {
       setUploadMsg({
         type: "error",
-        text: "Tệp .rkp vượt quá giới hạn 5 MB. Vui lòng kiểm tra lại tệp cấu hình phím.",
+        text: "Tệp .rkp vượt quá giới hạn 5 MB.",
       });
       return;
     }
+    const replacingExisting = customProfiles.some(
+      (p) => p.fileName.toLowerCase() === file.name.trim().toLowerCase()
+    );
     try {
       const text = await file.text();
       const parsed = await importCustomRkp(file.name, text);
+      setShowDiffList(false);
       setUploadMsg({
         type: "success",
-        text: `Đã nạp "${parsed.name}" — mọi phím và combo đã tự đồng bộ.`,
+        text: replacingExisting
+          ? `Đã cập nhật "${parsed.name}" (${file.name}).`
+          : `Đã thêm "${parsed.name}" (${file.name}).`,
       });
     } catch (err) {
       setUploadMsg({
@@ -172,6 +201,59 @@ export function ProfileDrawer({
         text: err instanceof Error ? err.message : "Không thể đọc tệp .rkp.",
       });
     }
+  };
+
+  const handleSwitchProfile = async (item: SavedProfileSummary) => {
+    if (item.id === activeProfileId) return;
+    setUploadMsg(null);
+    setShowDiffList(false);
+    const ok = await switchProfile(item.id);
+    if (!ok) {
+      setUploadMsg({
+        type: "error",
+        text: `Hồ sơ "${item.name}" bị lỗi — đã chuyển về Valdy.rkp.`,
+      });
+    }
+  };
+
+  const handleExportProfile = (profileId: string) => {
+    const info = getProfileDownloadInfo(profileId);
+    if (!info) return;
+    if (info.href) {
+      const a = document.createElement("a");
+      a.href = info.href;
+      a.download = info.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    }
+    if (info.rawContent !== undefined) {
+      const blob = new Blob([info.rawContent], {
+        type: "text/plain;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = info.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
+
+  const handleDeleteProfile = async (item: SavedProfileSummary) => {
+    if (item.isDefault) return;
+    setUploadMsg(null);
+    const wasActive = item.id === activeProfileId;
+    await deleteCustomProfile(item.id);
+    setUploadMsg({
+      type: "success",
+      text: wasActive
+        ? `Đã xóa "${item.name}" và chuyển về Valdy.`
+        : `Đã xóa hồ sơ "${item.name}".`,
+    });
   };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -213,12 +295,17 @@ export function ProfileDrawer({
     void clearMastery().then(() => {
       setUploadMsg({
         type: "success",
-        text: "Đã đặt lại toàn bộ thống kê luyện tập và kỷ lục phản xạ.",
+        text: "Đã đặt lại thống kê luyện tập và kỷ lục phản xạ.",
       });
     });
   };
 
   if (!open) return null;
+
+  const hasCompatibilityWarnings =
+    compatibilityReport.missingCoreCommands.length > 0 ||
+    compatibilityReport.unknownKeyTokens.length > 0 ||
+    compatibilityReport.conflictGroups.length > 0;
 
   return (
     <div
@@ -234,15 +321,27 @@ export function ProfileDrawer({
       >
         {/* Drawer Header */}
         <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold">{activeProfile.name}</span>
-            <span className="rounded-md bg-surface-secondary px-2 py-0.5 font-mono text-[11px] text-muted">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-bold">{activeProfile.name}</span>
+            <span className="hidden max-w-[140px] shrink-0 truncate rounded-md bg-surface-secondary px-2 py-0.5 font-mono text-[11px] text-muted sm:inline-block">
               {activeProfile.fileName}
             </span>
           </div>
-          <Button size="sm" variant="ghost" isIconOnly onPress={handleClose} aria-label="Đóng">
-            <HugeiconsIcon icon={CancelCircleIcon} size={18} />
-          </Button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <AppTooltip content="Xem các phím còn trống trong hồ sơ hiện tại">
+              <Link
+                href="/inspect?mode=free"
+                onClick={handleClose}
+                className="touch-key inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border border-border bg-background/75 px-2 text-[11px] font-semibold text-muted transition-colors hover:border-emerald-400/60 hover:bg-emerald-500/10 hover:text-emerald-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:hover:text-emerald-300"
+              >
+                <HugeiconsIcon icon={KeyboardIcon} size={13} strokeWidth={2} />
+                <span>Phím trống</span>
+              </Link>
+            </AppTooltip>
+            <Button size="sm" variant="ghost" isIconOnly onPress={handleClose} aria-label="Đóng">
+              <HugeiconsIcon icon={CancelCircleIcon} size={18} />
+            </Button>
+          </div>
         </div>
 
         {/* Clean 2-Tab Switcher */}
@@ -272,7 +371,7 @@ export function ProfileDrawer({
                 : "text-muted hover:bg-surface-secondary"
             )}
           >
-            Đổi file .rkp
+            Hồ sơ (.rkp)
           </button>
         </div>
 
@@ -289,7 +388,13 @@ export function ProfileDrawer({
                   placeholder="Tìm phím (nha linh, tc, delhi, mouse...)"
                   aria-label="Tìm phím luyện"
                 />
-                <AppTooltip content="Khôi phục bộ phím mặc định của Valdemar">
+                <AppTooltip
+                  content={
+                    isCustomProfile
+                      ? "Khôi phục danh sách phím mặc định cho hồ sơ này"
+                      : "Khôi phục bộ phím mặc định của Valdemar"
+                  }
+                >
                   <Button
                     size="sm"
                     variant="secondary"
@@ -442,7 +547,108 @@ export function ProfileDrawer({
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            <div className="space-y-4">
+            <div className="space-y-3.5">
+              {/* Saved Profiles List (Valdy pinned first, never deletable) */}
+              <div className="space-y-1.5">
+                {savedProfiles.map((item) => {
+                  const isActive = item.id === activeProfileId;
+                  return (
+                    <div
+                      key={item.id}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors",
+                        isActive
+                          ? "border-amber-400/75 bg-amber-500/10"
+                          : "border-border bg-background/60 hover:border-amber-400/45"
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => void handleSwitchProfile(item)}
+                        aria-current={isActive ? "true" : undefined}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <span
+                          className={cn(
+                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                            isActive
+                              ? "text-amber-500"
+                              : "border border-border bg-surface text-transparent"
+                          )}
+                        >
+                          {isActive && (
+                            <HugeiconsIcon
+                              icon={CheckmarkCircle02Icon}
+                              size={18}
+                              strokeWidth={2.2}
+                            />
+                          )}
+                        </span>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-foreground">
+                              {item.name}
+                            </span>
+                            {item.isDefault ? (
+                              <span className="shrink-0 rounded bg-surface-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+                                Mặc định
+                              </span>
+                            ) : item.mode !== "grid-modern" ? (
+                              <span className="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-300">
+                                {MODE_SHORT_LABEL[item.mode]}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="truncate font-mono text-[10px] text-muted">
+                            {item.fileName}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {item.isDefault ? (
+                          <AppTooltip content="Tải Valdy.rkp gốc">
+                            <a
+                              href="/profiles/Valdy.rkp"
+                              download="Valdy.rkp"
+                              aria-label="Tải Valdy.rkp"
+                              className="touch-key inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors hover:border-amber-400/60 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                              <HugeiconsIcon icon={Download01Icon} size={14} />
+                            </a>
+                          </AppTooltip>
+                        ) : (
+                          <>
+                            <AppTooltip content={`Xuất ${item.fileName}`}>
+                              <button
+                                type="button"
+                                onClick={() => handleExportProfile(item.id)}
+                                aria-label={`Xuất ${item.fileName}`}
+                                className="touch-key inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors hover:border-amber-400/60 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                <HugeiconsIcon icon={Download01Icon} size={14} />
+                              </button>
+                            </AppTooltip>
+                            <AppTooltip content={`Xóa ${item.name}`}>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteProfile(item)}
+                                aria-label={`Xóa hồ sơ ${item.name}`}
+                                className="touch-key inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors hover:border-rose-400/60 hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                <HugeiconsIcon icon={Delete02Icon} size={14} />
+                              </button>
+                            </AppTooltip>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Add .rkp Dropzone */}
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
@@ -460,15 +666,22 @@ export function ProfileDrawer({
                   }
                 }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  "flex items-center justify-center gap-2.5 rounded-xl border-2 border-dashed px-4 py-3.5 text-center transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   isDragging
                     ? "border-amber-400 bg-amber-500/15"
                     : "border-border bg-background/50 hover:border-amber-400/60"
                 )}
               >
-                <HugeiconsIcon icon={FileUploadIcon} size={28} className="text-amber-500" />
-                <div className="text-sm font-semibold">
-                  Kéo thả hoặc chọn file <code className="font-mono text-amber-500">.rkp</code>
+                <HugeiconsIcon
+                  icon={FileUploadIcon}
+                  size={20}
+                  className="shrink-0 text-amber-500"
+                />
+                <div className="text-xs font-semibold">
+                  Thêm file <code className="font-mono text-amber-500">.rkp</code>
+                  <span className="ml-1.5 font-normal text-muted">
+                    (kéo thả hoặc chọn)
+                  </span>
                 </div>
                 <input
                   ref={fileInputRef}
@@ -503,41 +716,166 @@ export function ProfileDrawer({
                 </Alert>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                <AppTooltip content="Dán vào thanh địa chỉ Windows Explorer để mở thư mục chứa file .rkp của AOE4">
+              {/* Compact Compatibility & Diff Card (custom profile only) */}
+              {isCustomProfile && (
+                <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                    <span className="rounded-md border border-border bg-surface px-2 py-0.5 text-foreground">
+                      {MODE_SHORT_LABEL[compatibilityReport.mode]}
+                    </span>
+                    <span className="rounded-md bg-surface-secondary px-2 py-0.5 font-mono text-foreground">
+                      {compatibilityReport.totalBoundCommands} phím đã gán
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-md px-2 py-0.5 font-mono",
+                        compatibilityReport.unboundComboCount === 0
+                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                          : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      )}
+                    >
+                      {compatibilityReport.playableComboCount}/
+                      {compatibilityReport.totalComboCount} combo
+                    </span>
+                  </div>
+
+                  {hasCompatibilityWarnings && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      {compatibilityReport.missingCoreCommands.length > 0 && (
+                        <AppTooltip
+                          content={compatibilityReport.missingCoreCommands
+                            .slice(0, 8)
+                            .map((cmd) => getCommandMeta(cmd).shortVi)
+                            .join(" · ")}
+                        >
+                          <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/40 bg-rose-500/10 px-2 py-0.5 text-rose-600 dark:text-rose-300">
+                            <HugeiconsIcon icon={Alert02Icon} size={12} />
+                            {compatibilityReport.missingCoreCommands.length} phím cốt lõi chưa gán
+                          </span>
+                        </AppTooltip>
+                      )}
+                      {compatibilityReport.unknownKeyTokens.length > 0 && (
+                        <AppTooltip
+                          content={compatibilityReport.unknownKeyTokens.join(", ")}
+                        >
+                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/45 bg-amber-500/12 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+                            {compatibilityReport.unknownKeyTokens.length} ký tự phím lạ
+                          </span>
+                        </AppTooltip>
+                      )}
+                      {compatibilityReport.conflictGroups.length > 0 && (
+                        <AppTooltip
+                          content={compatibilityReport.conflictGroups
+                            .slice(0, 5)
+                            .map(
+                              (g) =>
+                                `${g.label}: ${g.commands
+                                  .map((c) => getCommandMeta(c).shortVi)
+                                  .join(" / ")}`
+                            )
+                            .join(" | ")}
+                        >
+                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/45 bg-amber-500/12 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+                            {compatibilityReport.conflictGroups.length} xung đột phím
+                          </span>
+                        </AppTooltip>
+                      )}
+                    </div>
+                  )}
+
+                  {visibleDiffItems.length > 0 && (
+                    <div className="border-t border-border/70 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowDiffList((v) => !v)}
+                        aria-expanded={showDiffList}
+                        className="flex w-full items-center justify-between text-xs font-semibold text-amber-600 transition-colors hover:text-amber-500 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-amber-400"
+                      >
+                        <span>
+                          Khác với Valdy.rkp ({visibleDiffItems.length})
+                        </span>
+                        <span className="text-[11px] font-medium text-muted">
+                          {showDiffList ? "Thu gọn" : "Xem chi tiết"}
+                        </span>
+                      </button>
+
+                      {showDiffList && (
+                        <div className="mt-2 max-h-48 space-y-1 overflow-y-auto text-xs">
+                          {visibleDiffItems.slice(0, 40).map((d) => {
+                            const diffMeta = getCommandMeta(d.command, d.group);
+                            return (
+                              <AppTooltip
+                                key={d.command}
+                                placement="left"
+                                delay={140}
+                                shouldSkipAnimation
+                                triggerClassName="block w-full min-w-0"
+                                content={
+                                  <div className="space-y-0.5">
+                                    <div className="font-bold leading-snug">
+                                      {diffMeta.nameVi}
+                                    </div>
+                                    <div className="text-[11px] font-normal text-muted">
+                                      {diffMeta.nameEn}
+                                    </div>
+                                    <div className="font-mono text-[11px]">
+                                      <span className="text-muted line-through">
+                                        {d.baseCombo}
+                                      </span>{" "}
+                                      →{" "}
+                                      <span className="font-bold text-amber-500">
+                                        {d.targetCombo}
+                                      </span>
+                                    </div>
+                                  </div>
+                                }
+                              >
+                                <div className="flex w-full items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5">
+                                  <span className="line-clamp-1 font-medium leading-snug">
+                                    {diffMeta.shortVi}
+                                  </span>
+                                  <span className="shrink-0 font-mono text-[11px]">
+                                    <span className="text-muted line-through">
+                                      {d.baseCombo}
+                                    </span>{" "}
+                                    →{" "}
+                                    <span className="font-bold text-amber-500">
+                                      {d.targetCombo}
+                                    </span>
+                                  </span>
+                                </div>
+                              </AppTooltip>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Compact Utility Row */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <AppTooltip content={AOE4_PROFILES_WIN_PATH}>
                   <Button size="sm" variant="secondary" onPress={() => void copyGamePath()}>
-                    {copiedPath ? "Đã chép!" : "Chép đường dẫn thư mục game"}
+                    {copiedPath ? "Đã chép!" : "Chép đường dẫn game"}
                   </Button>
                 </AppTooltip>
 
                 <a
                   href="/profiles/Valdy.rkp"
                   download="Valdy.rkp"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-foreground transition-colors hover:bg-surface-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <HugeiconsIcon icon={Download01Icon} size={14} />
                   <span>Tải Valdy.rkp</span>
                 </a>
 
-                {isCustomProfile && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onPress={() => {
-                      void resetToDefaultValdy();
-                      setUploadMsg({ type: "success", text: "Đã về Valdy.rkp mặc định." });
-                    }}
-                  >
-                    <HugeiconsIcon icon={RefreshIcon} size={14} />
-                    Về mặc định
-                  </Button>
-                )}
-
                 <AppTooltip
                   content={
                     confirmClearMastery
-                      ? "Bấm thêm 1 lần nữa để xóa vĩnh viễn lịch sử đúng/sai và kỷ lục phản xạ"
-                      : "Đặt lại toàn bộ lịch sử đúng/sai và kỷ lục phản xạ"
+                      ? "Bấm lần nữa để xóa lịch sử đúng/sai và kỷ lục phản xạ"
+                      : "Đặt lại lịch sử đúng/sai và kỷ lục phản xạ"
                   }
                 >
                   <Button
@@ -551,85 +889,25 @@ export function ProfileDrawer({
                 </AppTooltip>
               </div>
 
-              <div className="rounded-xl border border-border bg-background/50 p-3">
-                <Switch
-                  size="sm"
-                  isSelected={Boolean(preferences.autoFullscreenOnPractice)}
-                  onChange={(val) =>
-                    void updatePreferences({ autoFullscreenOnPractice: val })
-                  }
-                >
-                  <Switch.Content className="flex items-start gap-2.5">
-                    <Switch.Control className="mt-0.5 shrink-0">
-                      <Switch.Thumb />
-                    </Switch.Control>
-                    <div className="space-y-0.5 text-left">
-                      <div className="text-xs font-semibold text-foreground">
-                        Tự phóng to khi vào luyện (Desktop)
-                      </div>
-                      <p className="text-[11px] leading-snug text-muted">
-                        Tự bật Toàn màn hình &amp; khóa phím trình duyệt ngay thao tác đầu tiên khi tập để tránh xung đột (Ctrl+W, F1–F12).
-                      </p>
-                    </div>
-                  </Switch.Content>
-                </Switch>
-              </div>
-
-              {profileDiff && profileDiff.totalDifferences > 0 && (
-                <div className="space-y-1.5 rounded-xl border border-amber-400/35 bg-amber-500/[0.05] p-3">
-                  <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
-                    Khác với Valdy.rkp ({profileDiff.totalDifferences})
-                  </div>
-                  <div className="max-h-52 space-y-1 overflow-y-auto text-xs">
-                    {[...profileDiff.changed, ...profileDiff.added, ...profileDiff.removed]
-                      .filter((d) => !isSystemNoiseCommand(d.command, d.group))
-                      .slice(0, 30)
-                      .map((d) => {
-                        const diffMeta = getCommandMeta(d.command, d.group);
-                        return (
-                          <AppTooltip
-                            key={d.command}
-                            placement="left"
-                            delay={140}
-                            shouldSkipAnimation
-                            triggerClassName="block w-full min-w-0"
-                            content={
-                              <div className="space-y-0.5">
-                                <div className="font-bold leading-snug">
-                                  {diffMeta.nameVi}
-                                </div>
-                                <div className="text-[11px] font-normal text-muted">
-                                  {diffMeta.nameEn}
-                                </div>
-                                <div className="font-mono text-[11px]">
-                                  <span className="text-muted line-through">
-                                    {d.baseCombo}
-                                  </span>{" "}
-                                  →{" "}
-                                  <span className="font-bold text-amber-500">
-                                    {d.targetCombo}
-                                  </span>
-                                </div>
-                              </div>
-                            }
-                          >
-                            <div className="flex w-full items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5">
-                              <span className="line-clamp-2 font-medium leading-snug">
-                                {diffMeta.shortVi}
-                              </span>
-                              <span className="shrink-0 font-mono text-[11px]">
-                                <span className="text-muted line-through">
-                                  {d.baseCombo}
-                                </span>{" "}
-                                → <span className="font-bold text-amber-500">{d.targetCombo}</span>
-                              </span>
-                            </div>
-                          </AppTooltip>
-                        );
-                      })}
-                  </div>
+              {/* Opt-in Auto-Fullscreen Switch (Concise, 1-line) */}
+              <AppTooltip content="Tự bật Toàn màn hình & khóa phím trình duyệt khi bắt đầu tập trên Desktop (tránh xung đột Ctrl+W, F1–F12)">
+                <div className="rounded-xl border border-border bg-background/50 px-3 py-2.5">
+                  <Switch
+                    size="sm"
+                    isSelected={Boolean(preferences.autoFullscreenOnPractice)}
+                    onChange={(val) =>
+                      void updatePreferences({ autoFullscreenOnPractice: val })
+                    }
+                  >
+                    <Switch.Content className="flex items-center gap-2.5 text-xs font-semibold text-foreground">
+                      <Switch.Control className="shrink-0">
+                        <Switch.Thumb />
+                      </Switch.Control>
+                      <span>Tự phóng to khi vào luyện (Desktop)</span>
+                    </Switch.Content>
+                  </Switch>
                 </div>
-              )}
+              </AppTooltip>
             </div>
           </div>
         )}

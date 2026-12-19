@@ -98,6 +98,9 @@ export interface KeycapButtonProps {
   dimTargetHint: boolean;
   showZoneColors: boolean;
   showValdemarHints: boolean;
+  isFreeKey?: boolean;
+  isDimmedKey?: boolean;
+  isSelectedKey?: boolean;
   onKeyClick?: (code: string, isMouse?: boolean, mouseButton?: number) => void;
 }
 
@@ -132,6 +135,9 @@ export const KeycapButton = memo(function KeycapButton({
   dimTargetHint,
   showZoneColors,
   showValdemarHints,
+  isFreeKey = false,
+  isDimmedKey = false,
+  isSelectedKey = false,
   onKeyClick,
 }: KeycapButtonProps) {
   const isPressed = useIsKeyPressed(code);
@@ -173,6 +179,9 @@ export const KeycapButton = memo(function KeycapButton({
     isCorrect,
     isPressed,
     dimTargetHint,
+    isFreeKey,
+    isDimmedKey,
+    isSelectedKey,
   });
 
   const hintColorClass =

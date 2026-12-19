@@ -139,6 +139,25 @@ function getGridPositionCommand(row: number, col: number): string {
   return `command_card_row0${row + 1}_column0${col + 1}`;
 }
 
+function resolveGridPositionCombos(
+  profile: ParsedRkpProfile,
+  row: number,
+  col: number
+): NormalizedKeyCombo[] {
+  const posCmd = getGridPositionCommand(row, col);
+  const preferredGroup = profile.classicKeys
+    ? "hud_dynamic_classic"
+    : "hud_dynamic_modern";
+  const groupBindings = profile.bindingGroups[preferredGroup];
+  if (groupBindings) {
+    const match = groupBindings.find((b) => b.command === posCmd);
+    if (match && match.combos.length > 0) {
+      return match.combos;
+    }
+  }
+  return resolveCommandCombos(profile, posCmd);
+}
+
 function resolveTriggerCombos(
   profile: ParsedRkpProfile,
   triggerCommand: string,
@@ -166,12 +185,13 @@ function resolveAgeMenuCombos(
       const custom = resolveCommandCombos(profile, inlineCmd);
       if (custom.length > 0) return custom;
     }
-  } else if (ctxMeta.ageMenuRowCol) {
-    const posCmd = getGridPositionCommand(
+  }
+  if (ctxMeta.ageMenuRowCol) {
+    const posCombos = resolveGridPositionCombos(
+      profile,
       ctxMeta.ageMenuRowCol.row,
       ctxMeta.ageMenuRowCol.col
     );
-    const posCombos = resolveCommandCombos(profile, posCmd);
     if (posCombos.length > 0) return posCombos;
   }
   return ctxMeta.ageMenuKey ? [createComboFromSpec(ctxMeta.ageMenuKey)] : [];
@@ -181,16 +201,12 @@ function resolveSlotCombos(
   profile: ParsedRkpProfile,
   slot: GridSlotItem
 ): NormalizedKeyCombo[] {
-  if (profile.fullyRemappable) {
-    if (slot.rkpCommand) {
-      const custom = resolveCommandCombos(profile, slot.rkpCommand);
-      if (custom.length > 0) return custom;
-    }
-  } else {
-    const posCmd = getGridPositionCommand(slot.row, slot.col);
-    const posCombos = resolveCommandCombos(profile, posCmd);
-    if (posCombos.length > 0) return posCombos;
+  if (profile.fullyRemappable && slot.rkpCommand) {
+    const custom = resolveCommandCombos(profile, slot.rkpCommand);
+    if (custom.length > 0) return custom;
   }
+  const posCombos = resolveGridPositionCombos(profile, slot.row, slot.col);
+  if (posCombos.length > 0) return posCombos;
   return [createComboFromSpec(slot.defaultKey)];
 }
 
@@ -217,9 +233,11 @@ function GridPracticeInner() {
       : null;
 
   const device = useDeviceProfile();
-  const { activeProfile } = useProfile();
+  const { activeProfile, activeProfileId, isCustomProfile } = useProfile();
   const { preferences, setHintLevel, updatePreferences } = usePreferences();
   const { recordAttempt, getMasterySnapshot } = useMasteryActions();
+
+  const profileKey = `${activeProfileId}|${activeProfile.parsedAt}`;
 
   // Derive active civ cleanly: user manual override (scoped to current URL param) -> URL param -> hydrated IDB preference -> "standard"
   const [civSelection, setCivSelection] = useState<{
@@ -238,9 +256,26 @@ function GridPracticeInner() {
     GridContextType | "all-build"
   >("all-build");
   const [requirePrefix, setRequirePrefix] = useState<boolean>(true);
-  const [lastReactionMs, setLastReactionMs] = useState<number | null>(null);
-  const [streak, setStreak] = useState(0);
-  const [score, setScore] = useState({ ok: 0, total: 0 });
+  const [sessionMetrics, setSessionMetrics] = useState<{
+    profileKey: string;
+    ok: number;
+    total: number;
+    streak: number;
+    lastReactionMs: number | null;
+  }>({
+    profileKey,
+    ok: 0,
+    total: 0,
+    streak: 0,
+    lastReactionMs: null,
+  });
+
+  const activeMetrics =
+    sessionMetrics.profileKey === profileKey
+      ? sessionMetrics
+      : { profileKey, ok: 0, total: 0, streak: 0, lastReactionMs: null };
+  const { streak, lastReactionMs } = activeMetrics;
+  const score = { ok: activeMetrics.ok, total: activeMetrics.total };
 
   const civOptions = useMemo<PillSelectOption[]>(
     () =>
@@ -383,16 +418,16 @@ function GridPracticeInner() {
           slot,
           contextId: ctxId,
           contextNameVi: contextTitleVi,
-          contextNoteVi: ctxMeta.contextNoteVi,
+          contextNoteVi: isCustomProfile ? undefined : ctxMeta.contextNoteVi,
           steps,
         });
       }
     }
     return targets;
-  }, [activeProfile, requirePrefix, selectedCivCode, selectedContext]);
+  }, [activeProfile, isCustomProfile, requirePrefix, selectedCivCode, selectedContext]);
 
   // Unique key capturing civ, context, prefix mode, AND active profile version
-  const poolKey = `${selectedCivCode}|${selectedContext}|${requirePrefix ? "2" : "1"}|${activeProfile.parsedAt}`;
+  const poolKey = `${selectedCivCode}|${selectedContext}|${requirePrefix ? "2" : "1"}|${profileKey}`;
 
   const [drillState, setDrillState] = useState<GridDrillState>(() =>
     createInitialDrillState(poolKey, pool[0] ?? null)
@@ -542,7 +577,6 @@ function GridPracticeInner() {
             startRef.current > 0 ? startRef.current : snapshot.timestamp;
           const ms = Math.max(80, snapshot.timestamp - startedAt);
           playPracticeSound("correct", preferences.soundEnabled);
-          setLastReactionMs(ms);
           setDrillState({
             poolKey,
             target: currentTarget,
@@ -553,9 +587,28 @@ function GridPracticeInner() {
           });
           transitioningRef.current = true;
           if (!missedRef.current) {
-            setStreak((s) => s + 1);
-            setScore((prev) => ({ ok: prev.ok + 1, total: prev.total + 1 }));
+            setSessionMetrics((prev) => {
+              const base =
+                prev.profileKey === profileKey
+                  ? prev
+                  : { profileKey, ok: 0, total: 0, streak: 0, lastReactionMs: null };
+              return {
+                profileKey,
+                ok: base.ok + 1,
+                total: base.total + 1,
+                streak: base.streak + 1,
+                lastReactionMs: ms,
+              };
+            });
             void recordAttempt(currentTarget.id, true, ms);
+          } else {
+            setSessionMetrics((prev) => {
+              const base =
+                prev.profileKey === profileKey
+                  ? prev
+                  : { profileKey, ok: 0, total: 0, streak: 0, lastReactionMs: null };
+              return { ...base, lastReactionMs: ms };
+            });
           }
           const completedTargetId = currentTarget.id;
           timerRef.current = window.setTimeout(() => {
@@ -593,8 +646,17 @@ function GridPracticeInner() {
         });
         if (!missedRef.current) {
           missedRef.current = true;
-          setStreak(0);
-          setScore((prev) => ({ ok: prev.ok, total: prev.total + 1 }));
+          setSessionMetrics((prev) => {
+            const base =
+              prev.profileKey === profileKey
+                ? prev
+                : { profileKey, ok: 0, total: 0, streak: 0, lastReactionMs: null };
+            return {
+              ...base,
+              total: base.total + 1,
+              streak: 0,
+            };
+          });
           const startedAt =
             startRef.current > 0 ? startRef.current : snapshot.timestamp;
           void recordAttempt(
@@ -613,6 +675,7 @@ function GridPracticeInner() {
       missCountOnCurrent,
       poolKey,
       preferences.soundEnabled,
+      profileKey,
       recordAttempt,
       status,
       stepIdx,
@@ -788,8 +851,32 @@ function GridPracticeInner() {
     preferences.hintLevel === "hide" &&
     !reveal;
 
+  const ageMenuKeysLabel = useMemo(() => {
+    const ids: GridContextType[] = [
+      "build-age-1",
+      "build-age-2",
+      "build-age-3",
+      "build-age-4",
+    ];
+    return ids
+      .map((id) => {
+        const meta = GRID_CONTEXTS.find((c) => c.id === id);
+        if (!meta) return "";
+        return resolveAgeMenuCombos(activeProfile, meta)[0]?.shortLabel ?? meta.ageMenuKey ?? "";
+      })
+      .filter(Boolean)
+      .join("/");
+  }, [activeProfile]);
+
+  const secondaryPanelKeyLabel = useMemo(
+    () =>
+      resolveTriggerCombos(activeProfile, "access_secondary_ui_panel", "Y")[0]
+        ?.shortLabel ?? "Y",
+    [activeProfile]
+  );
+
   const cardTitleVi = isShowingVillagerStep0
-    ? "Thẻ lệnh Dân làng — Chọn Menu Đời (Q/W/E/R)"
+    ? `Thẻ lệnh Dân làng — Chọn Menu Đời (${ageMenuKeysLabel || "Q/W/E/R"})`
     : (currentTarget?.contextNameVi ?? "Thẻ Lệnh AOE4 (3×5 Grid)");
 
   const cardActiveSlotId = isShowingVillagerStep0
@@ -857,7 +944,7 @@ function GridPracticeInner() {
             <AppTooltip
               content={
                 requirePrefix
-                  ? "Đang bật đủ bước thực chiến: mở Đời (Q/W/E/R), chọn nhà (5–9/F2–F5/Ctrl+5) hoặc bảng phụ (Y) trước rồi bấm lệnh"
+                  ? `Đang bật đủ bước thực chiến: mở Đời (${ageMenuKeysLabel || "Q/W/E/R"}), chọn nhà hoặc bảng phụ (${secondaryPanelKeyLabel}) trước rồi bấm lệnh`
                   : "Đang bật 1 bước nhanh: chỉ bấm phím vị trí trong thẻ 3×5"
               }
             >

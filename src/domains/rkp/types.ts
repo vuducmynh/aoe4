@@ -30,6 +30,10 @@ export interface NormalizedKeyCombo {
   shortLabel: string;
   /** Browser shortcut reservation warning if any */
   browserConflict?: BrowserConflictKind;
+  /** True when the raw key token was not recognized by the AOE4 key normalizer */
+  isUnknownToken?: boolean;
+  /** Original unrecognized raw token string (if any) */
+  unknownToken?: string;
 }
 
 export interface RawKeyComboEntry {
@@ -55,6 +59,8 @@ export interface ParsedRkpProfile {
   fullyRemappable: boolean;
   warnConflicts: boolean;
   warnUnremapped: boolean;
+  /** Optional version metadata when present in older/newer AOE4 .rkp files */
+  profileVersion?: string;
   /** Global & grid groups used when fullyRemappable = false */
   bindingGroups: Record<string, RkpCommandBinding[]>;
   /** Full per-building remappable groups used when fullyRemappable = true (and ground-truth default grid positions) */
@@ -63,6 +69,10 @@ export interface ParsedRkpProfile {
   commandMap: Record<string, RkpCommandBinding>;
   /** Flat lookup for fullyRemappable grid commands (e.g. build_house, train_villager) */
   gridCommandMap: Record<string, RkpCommandBinding>;
+  /** Non-fatal parser warnings (e.g. unknown key tokens from future AOE4 patches) */
+  parseWarnings: string[];
+  /** Sorted unique list of unrecognized raw key tokens found in the profile */
+  unknownKeyTokens: string[];
   /** Timestamp parsed */
   parsedAt: string;
 }
@@ -83,3 +93,92 @@ export interface ProfileDiffResult {
   removed: ProfileDiffEntry[];
   totalDifferences: number;
 }
+
+export interface ModifierFlags {
+  ctrl: boolean;
+  shift: boolean;
+  alt: boolean;
+}
+
+export interface KeyOccupantInfo {
+  commandId: string;
+  group: string;
+  nameVi: string;
+  shortVi: string;
+  nameEn: string;
+  combo: NormalizedKeyCombo;
+  isGrid: boolean;
+  isSystem: boolean;
+  isReplay: boolean;
+  /** Present when multiple contextual fullyRemappable building/unit commands share this key */
+  contextualCount?: number;
+}
+
+export interface KeyOccupancyEntry {
+  code: string;
+  label: string;
+  isMouse: boolean;
+  status: "free" | "bound";
+  occupants: KeyOccupantInfo[];
+  replayOccupants: KeyOccupantInfo[];
+  comboLabel: string;
+}
+
+export interface ProfileKeyOccupancyReport {
+  modifiers: ModifierFlags;
+  includeReplay: boolean;
+  byCode: Record<string, KeyOccupancyEntry>;
+  freeKeys: KeyOccupancyEntry[];
+  boundKeys: KeyOccupancyEntry[];
+  totalKeys: number;
+  freeCount: number;
+  boundCount: number;
+}
+
+export type ProfileCompatibilityMode =
+  | "grid-modern"
+  | "grid-classic"
+  | "fully-remappable";
+
+export interface ProfileConflictGroup {
+  signature: string;
+  label: string;
+  commands: string[];
+}
+
+export interface ProfileCompatibilityReport {
+  mode: ProfileCompatibilityMode;
+  totalBoundCommands: number;
+  catalogBoundCount: number;
+  catalogTotalCount: number;
+  extraCommandCount: number;
+  missingCoreCommands: string[];
+  unboundComboCount: number;
+  playableComboCount: number;
+  totalComboCount: number;
+  unknownKeyTokens: string[];
+  conflictGroups: ProfileConflictGroup[];
+  warnings: string[];
+}
+
+export type KeyboardOverlayZone =
+  | "left-army"
+  | "center-tc"
+  | "right-prod"
+  | "top-fkeys"
+  | "left-ctrl"
+  | "thumb-utility"
+  | "grid-core"
+  | "neutral";
+
+export interface ProfileKeyOverlayEntry {
+  commandId: string;
+  shortHint: string;
+  comboLabel: string;
+  requiresCtrl: boolean;
+  zone: KeyboardOverlayZone;
+  nameVi: string;
+  nameEn: string;
+}
+
+export type ProfileKeyboardOverlay = Record<string, ProfileKeyOverlayEntry>;

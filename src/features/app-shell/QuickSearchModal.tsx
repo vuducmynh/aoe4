@@ -8,6 +8,7 @@ import {
   FlashIcon,
   Grid02Icon,
   KeyboardIcon,
+  Search01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   CIVILIZATIONS,
@@ -25,7 +26,7 @@ import { cn } from "@/shared/utils/cn";
 
 interface SearchResultItem {
   id: string;
-  kind: "hotkey" | "combo" | "civ";
+  kind: "hotkey" | "combo" | "civ" | "tool";
   title: string;
   subtitle: string;
   icon?: string;
@@ -44,7 +45,8 @@ export function QuickSearchModal({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { activeProfile, resolvedCombos, excludedSet } = useProfile();
+  const { activeProfile, isCustomProfile, resolvedCombos, excludedSet } =
+    useProfile();
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -52,7 +54,7 @@ export function QuickSearchModal({
   const allEntries = useMemo<SearchResultItem[]>(() => {
     const out: SearchResultItem[] = [];
 
-    // 1. Hotkeys
+    // 1. Hotkeys (resolved dynamically against activeProfile; omit Valdy-specific notes on custom profiles)
     for (const meta of Object.values(COMMANDS_CATALOG)) {
       if (excludedSet.has(meta.command)) continue;
       const combos = resolveCommandCombos(activeProfile, meta.command);
@@ -66,8 +68,11 @@ export function QuickSearchModal({
         icon: meta.icon,
         href: `/learn?cmd=${encodeURIComponent(meta.command)}`,
         keyTokens: primary.tokens,
-        fullDetail: meta.valdemarNoteVi,
-        searchFields: getCommandSearchFields(meta, primary.displayLabel),
+        fullDetail: isCustomProfile ? undefined : meta.valdemarNoteVi,
+        searchFields: [
+          ...getCommandSearchFields(meta, primary.displayLabel),
+          primary.shortLabel,
+        ],
       });
     }
 
@@ -83,7 +88,9 @@ export function QuickSearchModal({
           ? "/learn?tab=combos"
           : `/combo?id=${encodeURIComponent(combo.id)}`,
         unbound: combo.hasUnboundStep,
-        fullDetail: combo.proTipVi || combo.subtitleVi,
+        fullDetail: isCustomProfile
+          ? combo.subtitleVi
+          : combo.proTipVi || combo.subtitleVi,
         searchFields: getComboSearchFields(combo),
       });
     }
@@ -101,8 +108,27 @@ export function QuickSearchModal({
       });
     }
 
+    // 4. Free Keys Explorer shortcut
+    out.push({
+      id: "tool:free-keys",
+      kind: "tool",
+      title: "Phím trống",
+      subtitle: `Tra cứu phím còn trống (${activeProfile.name})`,
+      href: "/inspect?mode=free",
+      searchFields: [
+        "phim trong",
+        "trong",
+        "free",
+        "free keys",
+        "chua gan",
+        "unbound",
+        "kiem tra phim",
+        "inspect",
+      ],
+    });
+
     return out;
-  }, [activeProfile, excludedSet, resolvedCombos]);
+  }, [activeProfile, excludedSet, isCustomProfile, resolvedCombos]);
 
   const results = useMemo(() => {
     if (!query.trim()) {
@@ -250,13 +276,23 @@ export function QuickSearchModal({
                     )}
                   >
                     <div className="flex min-w-0 items-start gap-3">
-                      <AoeIcon
-                        src={item.icon}
-                        alt={item.title}
-                        size={32}
-                        rounded="md"
-                        className="mt-0.5"
-                      />
+                      {item.kind === "tool" ? (
+                        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-emerald-400/45 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                          <HugeiconsIcon
+                            icon={Search01Icon}
+                            size={16}
+                            strokeWidth={2.2}
+                          />
+                        </div>
+                      ) : (
+                        <AoeIcon
+                          src={item.icon}
+                          alt={item.title}
+                          size={32}
+                          rounded="md"
+                          className="mt-0.5"
+                        />
+                      )}
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="line-clamp-2 text-sm font-semibold leading-snug">
@@ -269,7 +305,9 @@ export function QuickSearchModal({
                                   ? FlashIcon
                                   : item.kind === "civ"
                                     ? Grid02Icon
-                                    : KeyboardIcon
+                                    : item.kind === "tool"
+                                      ? Search01Icon
+                                      : KeyboardIcon
                               }
                               size={11}
                             />
@@ -277,7 +315,9 @@ export function QuickSearchModal({
                               ? "Combo"
                               : item.kind === "civ"
                                 ? "Grid"
-                                : "Phím"}
+                                : item.kind === "tool"
+                                  ? "Tra cứu"
+                                  : "Phím"}
                           </span>
                           {item.unbound && (
                             <span className="inline-flex shrink-0 items-center rounded border border-dashed border-amber-400/50 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-300">
@@ -305,6 +345,23 @@ export function QuickSearchModal({
               ))}
             </div>
           )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-border/75 bg-background/50 px-3.5 py-2">
+          <span className="truncate font-mono text-[11px] text-muted">
+            {activeProfile.name}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              router.push("/inspect?mode=free");
+            }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-bold text-emerald-700 transition-colors hover:border-emerald-400 hover:bg-emerald-500/20 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent dark:text-emerald-300"
+          >
+            <span>Phím trống</span>
+            <HugeiconsIcon icon={ArrowRight01Icon} size={12} strokeWidth={2.4} />
+          </button>
         </div>
       </div>
     </div>

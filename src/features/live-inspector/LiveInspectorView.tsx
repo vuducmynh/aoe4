@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -14,6 +14,7 @@ import {
   Activity01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
+  Cancel01Icon,
   Delete02Icon,
   FlashIcon,
   KeyboardIcon,
@@ -22,12 +23,19 @@ import {
 } from "@hugeicons/core-free-icons";
 import {
   evaluateLiveInspectorKey,
+  getModifierFromCode,
   type InputSnapshot,
   type LiveDoubleTapTracker,
   type LiveInputEventEntry,
   type LiveSequenceStep,
 } from "@/domains/practice";
-import type { NormalizedKeyCombo } from "@/domains/rkp";
+import {
+  analyzeProfileKeyOccupancy,
+  filterFreeKeyEntries,
+  type KeyOccupancyEntry,
+  type ModifierFlags,
+  type NormalizedKeyCombo,
+} from "@/domains/rkp";
 import {
   usePreferences,
   useProfile,
@@ -42,7 +50,9 @@ import { usePracticeInput } from "@/features/practice-shared/usePracticeInput";
 import { AoeIcon } from "@/shared/ui/AoeIcon";
 import { AppTooltip } from "@/shared/ui/AppTooltip";
 import { KeycapBadge } from "@/shared/ui/KeycapBadge";
+import { SearchInput } from "@/shared/ui/SearchInput";
 import { playPracticeSound } from "@/shared/ui/SoundEngine";
+import { ViewSuspense } from "@/shared/ui/ViewSuspense";
 import { cn } from "@/shared/utils/cn";
 
 const MAX_HISTORY_ENTRIES = 80;
@@ -50,8 +60,48 @@ const SPOTLIGHT_NORMAL_PACE_MS = 110;
 const SPOTLIGHT_FAST_PACE_MS = 65;
 const SPOTLIGHT_FAST_THRESHOLD = 3;
 const INSPECTOR_EMPTY_COMBOS: NormalizedKeyCombo[] = [];
+const EMPTY_MODIFIER_FLAGS: ModifierFlags = {
+  ctrl: false,
+  shift: false,
+  alt: false,
+};
+const PURE_MODIFIER_CODES = new Set([
+  "ControlLeft",
+  "ControlRight",
+  "ShiftLeft",
+  "ShiftRight",
+  "AltLeft",
+  "AltRight",
+  "MetaLeft",
+  "MetaRight",
+]);
 
-type InspectorKeyboardMode = "guided" | "plain";
+type InspectorKeyboardMode = "guided" | "plain" | "free";
+
+const MODIFIER_TOGGLES: ReadonlyArray<{
+  key: keyof ModifierFlags;
+  label: string;
+}> = [
+  { key: "ctrl", label: "Ctrl" },
+  { key: "shift", label: "Shift" },
+  { key: "alt", label: "Alt" },
+];
+
+function buildOccupancyTokens(
+  label: string,
+  modifiers: ModifierFlags
+): string[] {
+  const tokens: string[] = [];
+  if (modifiers.ctrl) tokens.push("Ctrl");
+  if (modifiers.shift) tokens.push("Shift");
+  if (modifiers.alt) tokens.push("Alt");
+  tokens.push(label);
+  return tokens;
+}
+
+function formatCompactChipLabel(entry: KeyOccupancyEntry): string {
+  return entry.comboLabel.replace(/\s*\+\s*/g, "+");
+}
 
 function formatDeltaMs(deltaMs: number | null): string | null {
   if (deltaMs === null || deltaMs < 0) return null;
@@ -85,17 +135,50 @@ function expandSnapshotCodes(snapshot: InputSnapshot): Set<string> {
   return set;
 }
 
-export function LiveInspectorView() {
+function LiveInspectorViewInner() {
   const router = useRouter();
-  const { activeProfile, excludedSet, resolvedCombos } = useProfile();
+  const searchParams = useSearchParams();
+  const urlMode = searchParams.get("mode");
+  const { activeProfile, isCustomProfile, excludedSet, resolvedCombos } =
+    useProfile();
   const { preferences } = usePreferences();
 
   const [history, setHistory] = useState<LiveInputEventEntry[]>([]);
   const [liveEntry, setLiveEntry] = useState<LiveInputEventEntry | null>(null);
   const [pinnedSeq, setPinnedSeq] = useState<number | null>(null);
   const [queuedCount, setQueuedCount] = useState<number>(0);
-  const [keyboardMode, setKeyboardMode] =
-    useState<InspectorKeyboardMode>("guided");
+
+  const [keyboardModeState, setKeyboardModeState] = useState<{
+    forUrlMode: string | null;
+    mode: InspectorKeyboardMode;
+  }>(() => ({
+    forUrlMode: urlMode,
+    mode: urlMode === "free" ? "free" : "guided",
+  }));
+
+  const keyboardMode: InspectorKeyboardMode =
+    keyboardModeState.forUrlMode === urlMode
+      ? keyboardModeState.mode
+      : urlMode === "free"
+        ? "free"
+        : "guided";
+
+  const setKeyboardMode = useCallback(
+    (next: InspectorKeyboardMode) => {
+      setKeyboardModeState({ forUrlMode: urlMode, mode: next });
+    },
+    [urlMode]
+  );
+
+  const isFreeMode = keyboardMode === "free";
+
+  // Free Keys Explorer state
+  const [freeModifiers, setFreeModifiers] =
+    useState<ModifierFlags>(EMPTY_MODIFIER_FLAGS);
+  const [freeQuery, setFreeQuery] = useState("");
+  const [includeReplay, setIncludeReplay] = useState(false);
+  const [selectedFreeCode, setSelectedFreeCode] = useState<string | null>(null);
+  const lastFreeModSourceRef = useRef<"manual" | "physical">("manual");
 
   const seqCounterRef = useRef<number>(1);
   const doubleTapRef = useRef<LiveDoubleTapTracker | null>(null);
@@ -105,6 +188,109 @@ export function LiveInspectorView() {
   const lastSpotlightAtRef = useRef<number>(0);
   const soundEnabledRef = useRef<boolean>(preferences.soundEnabled);
   const drainNextRef = useRef<() => void>(() => {});
+
+  const toggleFreeModifier = useCallback((mod: keyof ModifierFlags) => {
+    lastFreeModSourceRef.current = "manual";
+    setFreeModifiers((prev) => ({ ...prev, [mod]: !prev[mod] }));
+  }, []);
+
+  const resetFreeModifiers = useCallback(() => {
+    lastFreeModSourceRef.current = "manual";
+    setFreeModifiers(EMPTY_MODIFIER_FLAGS);
+  }, []);
+
+  const occupancyReport = useMemo(
+    () =>
+      isFreeMode
+        ? analyzeProfileKeyOccupancy(activeProfile, freeModifiers, {
+            includeReplay,
+          })
+        : null,
+    [activeProfile, freeModifiers, includeReplay, isFreeMode]
+  );
+
+  const replayOnlyFreeCount = useMemo(() => {
+    if (!occupancyReport) return 0;
+    let count = 0;
+    for (const entry of Object.values(occupancyReport.byCode)) {
+      const gameplayCount = entry.occupants.filter((o) => !o.isReplay).length;
+      if (gameplayCount === 0 && entry.replayOccupants.length > 0) {
+        count++;
+      }
+    }
+    return count;
+  }, [occupancyReport]);
+
+  const filteredFreeKeys = useMemo(() => {
+    if (!occupancyReport) return [];
+    return filterFreeKeyEntries(occupancyReport.freeKeys, freeQuery);
+  }, [freeQuery, occupancyReport]);
+
+  const filteredBoundKeys = useMemo(() => {
+    if (!occupancyReport || !freeQuery.trim()) return [];
+    return filterFreeKeyEntries(occupancyReport.boundKeys, freeQuery);
+  }, [freeQuery, occupancyReport]);
+
+  const { freeKeyHighlightCodes, freeKeyDimCodes } = useMemo(() => {
+    if (!occupancyReport) {
+      return {
+        freeKeyHighlightCodes: undefined,
+        freeKeyDimCodes: undefined,
+      };
+    }
+    const highlight = new Set<string>(filteredFreeKeys.map((e) => e.code));
+    const dim = new Set<string>();
+    for (const entry of Object.values(occupancyReport.byCode)) {
+      if (!highlight.has(entry.code)) {
+        dim.add(entry.code);
+      }
+    }
+    return {
+      freeKeyHighlightCodes: highlight,
+      freeKeyDimCodes: dim,
+    };
+  }, [filteredFreeKeys, occupancyReport]);
+
+  const effectiveSelectedCode = useMemo(() => {
+    if (!occupancyReport) return null;
+    if (selectedFreeCode && occupancyReport.byCode[selectedFreeCode]) {
+      return selectedFreeCode;
+    }
+    if (freeQuery.trim()) {
+      if (filteredFreeKeys.length === 1) {
+        return filteredFreeKeys[0].code;
+      }
+      if (filteredFreeKeys.length === 0 && filteredBoundKeys.length >= 1) {
+        return filteredBoundKeys[0].code;
+      }
+    }
+    return null;
+  }, [
+    filteredBoundKeys,
+    filteredFreeKeys,
+    freeQuery,
+    occupancyReport,
+    selectedFreeCode,
+  ]);
+
+  const selectedOccupancyEntry = useMemo(
+    () =>
+      occupancyReport && effectiveSelectedCode
+        ? (occupancyReport.byCode[effectiveSelectedCode] ?? null)
+        : null,
+    [effectiveSelectedCode, occupancyReport]
+  );
+
+  const selectedOccupancyTokens = useMemo(
+    () =>
+      selectedOccupancyEntry
+        ? buildOccupancyTokens(selectedOccupancyEntry.label, freeModifiers)
+        : [],
+    [freeModifiers, selectedOccupancyEntry]
+  );
+
+  const hasActiveFreeMods =
+    freeModifiers.ctrl || freeModifiers.shift || freeModifiers.alt;
 
   useEffect(() => {
     soundEnabledRef.current = preferences.soundEnabled;
@@ -162,6 +348,32 @@ export function LiveInspectorView() {
 
   const handleInput = useCallback(
     (snapshot: InputSnapshot) => {
+      if (isFreeMode) {
+        if (
+          !snapshot.isMouse &&
+          (!snapshot.code || snapshot.code === "Unidentified")
+        ) {
+          return;
+        }
+        if (!snapshot.isMouse && PURE_MODIFIER_CODES.has(snapshot.code)) {
+          return;
+        }
+        const hasPhysicalMods = snapshot.ctrl || snapshot.shift || snapshot.alt;
+        if (hasPhysicalMods) {
+          lastFreeModSourceRef.current = "physical";
+          setFreeModifiers({
+            ctrl: snapshot.ctrl,
+            shift: snapshot.shift,
+            alt: snapshot.alt,
+          });
+        } else if (lastFreeModSourceRef.current === "physical") {
+          setFreeModifiers(EMPTY_MODIFIER_FLAGS);
+        }
+        setSelectedFreeCode(snapshot.code);
+        playPracticeSound("tap", soundEnabledRef.current);
+        return;
+      }
+
       const evaluation = evaluateLiveInspectorKey({
         snapshot,
         profile: activeProfile,
@@ -239,7 +451,25 @@ export function LiveInspectorView() {
         }
       }
     },
-    [activeProfile, excludedSet, playEntrySound, resolvedCombos]
+    [activeProfile, excludedSet, isFreeMode, playEntrySound, resolvedCombos]
+  );
+
+  const handleFreeModeKeyClick = useCallback(
+    (code: string, isMouse?: boolean) => {
+      if (!isMouse) {
+        const mod = getModifierFromCode(code);
+        if (mod) {
+          toggleFreeModifier(mod);
+          playPracticeSound("tap", soundEnabledRef.current);
+          return;
+        }
+      }
+      if (occupancyReport?.byCode[code]) {
+        setSelectedFreeCode(code);
+        playPracticeSound("tap", soundEnabledRef.current);
+      }
+    },
+    [occupancyReport, toggleFreeModifier]
   );
 
   const { stickyModifiers, clearStickyModifiers, handleVirtualKeyClick } =
@@ -353,7 +583,7 @@ export function LiveInspectorView() {
               <span>Đang nghe phím</span>
             </span>
 
-            {activeStickyLabels.length > 0 && (
+            {!isFreeMode && activeStickyLabels.length > 0 && (
               <button
                 type="button"
                 onClick={clearStickyModifiers}
@@ -366,20 +596,26 @@ export function LiveInspectorView() {
           </>
         }
         rightSlot={
-          <div className="flex items-center gap-1.5">
-            {/* 2 Keyboard Display Modes: Guided (zone colors + labels) vs Plain (blank like Blind Drill) */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* 3 Keyboard Display Modes: Guided | Plain | Free Keys Explorer */}
             <div
               role="group"
               aria-label="Chế độ hiển thị bàn phím"
               className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border bg-background/80 p-0.5 text-xs font-semibold"
             >
-              <AppTooltip content="Hiện màu vùng phím & nhãn gợi ý Valdemar">
+              <AppTooltip
+                content={
+                  isCustomProfile
+                    ? `Hiện màu vùng phím & nhãn gợi ý (${activeProfile.name})`
+                    : "Hiện màu vùng phím & nhãn gợi ý Valdemar"
+                }
+              >
                 <button
                   type="button"
                   aria-pressed={keyboardMode === "guided"}
                   onClick={() => setKeyboardMode("guided")}
                   className={cn(
-                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-2.5",
                     keyboardMode === "guided"
                       ? "bg-amber-500 text-slate-950 font-bold shadow-xs"
                       : "text-muted hover:text-foreground"
@@ -394,7 +630,7 @@ export function LiveInspectorView() {
                   aria-pressed={keyboardMode === "plain"}
                   onClick={() => setKeyboardMode("plain")}
                   className={cn(
-                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-2.5",
                     keyboardMode === "plain"
                       ? "bg-amber-500 text-slate-950 font-bold shadow-xs"
                       : "text-muted hover:text-foreground"
@@ -403,9 +639,24 @@ export function LiveInspectorView() {
                   Phím trơn
                 </button>
               </AppTooltip>
+              <AppTooltip content="Xem tất cả phím còn trống theo Ctrl / Shift / Alt">
+                <button
+                  type="button"
+                  aria-pressed={keyboardMode === "free"}
+                  onClick={() => setKeyboardMode("free")}
+                  className={cn(
+                    "touch-key inline-flex h-7 items-center whitespace-nowrap rounded-md px-2 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-2.5",
+                    keyboardMode === "free"
+                      ? "bg-emerald-500 text-slate-950 font-bold shadow-xs"
+                      : "text-muted hover:text-foreground"
+                  )}
+                >
+                  Phím trống
+                </button>
+              </AppTooltip>
             </div>
 
-            {history.length > 0 && (
+            {!isFreeMode && history.length > 0 && (
               <>
                 <span className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-background/70 px-2.5 font-mono text-xs font-semibold text-muted">
                   <strong className="text-foreground">{history.length}</strong> lệnh
@@ -427,21 +678,301 @@ export function LiveInspectorView() {
         }
       />
 
-      {/* Desktop: Spotlight full-width when idle; [Spotlight 8 | History 4] once first key is pressed; Keyboard always full-width */}
+      {/* Desktop: Free Keys Explorer OR Spotlight + History; Keyboard always full-width */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        {/* Live Spotlight Card */}
-        <section
-          aria-label="Màn hình hiển thị phím đang bấm"
-          className={cn(
-            "relative order-1 min-w-0 overflow-hidden rounded-2xl border bg-surface/90 p-4 transition-colors sm:p-5 lg:order-1",
-            history.length > 0 ? "lg:col-span-8" : "lg:col-span-12",
-            hasCompletedCombo
-              ? "border-emerald-400/60"
-              : isPinned
-                ? "border-sky-400/60"
-                : "border-border/80"
-          )}
-        >
+        {isFreeMode && occupancyReport ? (
+          <section
+            aria-label="Tra cứu phím trống"
+            className="order-1 min-w-0 rounded-2xl border border-emerald-500/35 bg-surface/90 p-3 sm:p-3.5 lg:col-span-12"
+          >
+            {/* Row 1: Compact Filter Strip */}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Multi-selectable Modifier Simulator */}
+              <div
+                role="group"
+                aria-label="Tổ hợp phím bổ trợ"
+                className="inline-flex shrink-0 items-center gap-1"
+              >
+                {MODIFIER_TOGGLES.map((mod) => {
+                  const active = freeModifiers[mod.key];
+                  return (
+                    <button
+                      key={mod.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleFreeModifier(mod.key)}
+                      className={cn(
+                        "touch-key inline-flex h-8 items-center rounded-lg border px-2.5 font-mono text-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        active
+                          ? "border-cyan-400/75 bg-cyan-500/20 font-bold text-cyan-800 dark:text-cyan-200"
+                          : "border-border bg-background/80 font-semibold text-muted hover:border-cyan-400/45 hover:text-foreground"
+                      )}
+                    >
+                      {mod.label}
+                    </button>
+                  );
+                })}
+                {hasActiveFreeMods && (
+                  <AppTooltip content="Bỏ chọn tổ hợp (về phím đơn)">
+                    <button
+                      type="button"
+                      aria-label="Xóa tổ hợp phím bổ trợ"
+                      onClick={resetFreeModifiers}
+                      className="touch-key inline-flex h-8 w-7 items-center justify-center rounded-lg border border-border bg-background/80 text-muted transition-colors hover:border-rose-400/50 hover:text-foreground cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2.4} />
+                    </button>
+                  </AppTooltip>
+                )}
+              </div>
+
+              {/* Compact Search Input */}
+              <div className="relative min-w-[160px] flex-1 sm:min-w-[200px]">
+                <SearchInput
+                  value={freeQuery}
+                  onValueChange={(val) => {
+                    setFreeQuery(val);
+                    setSelectedFreeCode(null);
+                  }}
+                  surface="background"
+                  placeholder="Tìm phím trống (u, j, f7, m4...)"
+                  aria-label="Tìm phím trống hoặc lệnh đang gán"
+                  className={freeQuery ? "pr-7" : undefined}
+                />
+                {freeQuery && (
+                  <button
+                    type="button"
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    onClick={() => {
+                      setFreeQuery("");
+                      setSelectedFreeCode(null);
+                    }}
+                    className="absolute top-1/2 right-1.5 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2.4} />
+                  </button>
+                )}
+              </div>
+
+              {/* Count Pill + Optional Replay Filter + Active Profile */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2.5 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  {freeQuery.trim()
+                    ? `${filteredFreeKeys.length}/${occupancyReport.freeCount} trống`
+                    : `${occupancyReport.freeCount} trống`}
+                </span>
+
+                {(replayOnlyFreeCount > 0 || includeReplay) && (
+                  <AppTooltip content="Tính cả phím tắt chế độ xem lại (Replay) là đã gán">
+                    <button
+                      type="button"
+                      aria-pressed={includeReplay}
+                      onClick={() => setIncludeReplay((v) => !v)}
+                      className={cn(
+                        "touch-key inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-xs transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                        includeReplay
+                          ? "border-amber-400/65 bg-amber-500/15 font-bold text-amber-700 dark:text-amber-300"
+                          : "border-border bg-background/75 font-semibold text-muted hover:text-foreground"
+                      )}
+                    >
+                      <span>Tính cả Replay</span>
+                    </button>
+                  </AppTooltip>
+                )}
+
+                <span className="hidden h-8 shrink-0 items-center rounded-lg border border-border bg-background/70 px-2 font-mono text-[11px] font-semibold text-muted sm:inline-flex">
+                  {activeProfile.name}
+                </span>
+              </div>
+            </div>
+
+            {/* Row 2: Compact Wrapping Free Key Chips (or Matching Bound Chips) */}
+            <div className="mt-2.5 max-h-[68px] overflow-y-auto pr-0.5">
+              {filteredFreeKeys.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  {filteredFreeKeys.map((entry) => {
+                    const isSelected = effectiveSelectedCode === entry.code;
+                    const hasReplayNote =
+                      !includeReplay && entry.replayOccupants.length > 0;
+                    return (
+                      <button
+                        key={entry.code}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() =>
+                          setSelectedFreeCode((prev) =>
+                            prev === entry.code ? null : entry.code
+                          )
+                        }
+                        className={cn(
+                          "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                          isSelected
+                            ? "border-emerald-400 bg-emerald-500 text-slate-950 font-extrabold shadow-xs"
+                            : "border-emerald-400/45 bg-emerald-500/10 text-emerald-800 hover:border-emerald-400 hover:bg-emerald-500/20 dark:text-emerald-200"
+                        )}
+                      >
+                        <span>{formatCompactChipLabel(entry)}</span>
+                        {hasReplayNote && (
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "h-1.5 w-1.5 rounded-full",
+                              isSelected ? "bg-slate-950/70" : "bg-sky-400"
+                            )}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : filteredBoundKeys.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-muted">
+                    Đã gán:
+                  </span>
+                  {filteredBoundKeys.slice(0, 12).map((entry) => {
+                    const isSelected = effectiveSelectedCode === entry.code;
+                    const primaryOcc = entry.occupants[0];
+                    return (
+                      <button
+                        key={entry.code}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelectedFreeCode(entry.code)}
+                        className={cn(
+                          "inline-flex h-6 max-w-full items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                          isSelected
+                            ? "border-amber-400 bg-amber-500/20 font-bold text-foreground"
+                            : "border-border bg-background/80 font-medium text-muted hover:border-amber-400/50 hover:text-foreground"
+                        )}
+                      >
+                        <span className="shrink-0 font-mono font-bold text-foreground">
+                          {formatCompactChipLabel(entry)}
+                        </span>
+                        {primaryOcc && (
+                          <span className="max-w-[140px] truncate">
+                            {primaryOcc.shortVi}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-1 text-xs text-muted">
+                  Không có phím khớp &ldquo;{freeQuery}&rdquo;
+                </div>
+              )}
+            </div>
+
+            {/* Row 3: Crisp 1-Line Selected Key Readout */}
+            {selectedOccupancyEntry && (
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <KeycapBadge
+                    tokens={selectedOccupancyTokens}
+                    size="sm"
+                    tone={
+                      selectedOccupancyEntry.status === "free"
+                        ? "success"
+                        : "accent"
+                    }
+                    className="shrink-0"
+                  />
+
+                  {selectedOccupancyEntry.status === "free" ? (
+                    <>
+                      <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        Trống
+                      </span>
+                      {selectedOccupancyEntry.replayOccupants.length > 0 && (
+                        <span className="text-xs text-muted">
+                          · Dùng ở Replay:{" "}
+                          <strong className="font-semibold text-foreground">
+                            {selectedOccupancyEntry.replayOccupants
+                              .map((r) => r.shortVi)
+                              .join(", ")}
+                          </strong>
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-xs font-semibold text-muted">
+                        Đã gán:
+                      </span>
+                      {selectedOccupancyEntry.occupants[0] && (
+                        <span className="min-w-0 truncate text-xs font-bold text-foreground">
+                          {selectedOccupancyEntry.occupants[0].nameVi}
+                          {selectedOccupancyEntry.occupants[0].combo.doubleTap
+                            ? " (×2)"
+                            : ""}
+                        </span>
+                      )}
+                      {selectedOccupancyEntry.occupants.length > 1 && (
+                        <AppTooltip
+                          placement="top"
+                          content={
+                            <div className="space-y-1">
+                              {selectedOccupancyEntry.occupants.map((occ) => (
+                                <div
+                                  key={`${occ.group}:${occ.commandId}:${occ.combo.signature}`}
+                                  className="text-[11px] leading-snug"
+                                >
+                                  <span className="font-bold">{occ.shortVi}</span>
+                                  {occ.combo.doubleTap && (
+                                    <span className="ml-1 font-mono text-[10px] text-sky-400">
+                                      ×2
+                                    </span>
+                                  )}
+                                  {occ.nameEn && (
+                                    <span className="text-muted">
+                                      {" "}
+                                      · {occ.nameEn}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          }
+                        >
+                          <span className="shrink-0 rounded-md border border-border bg-background/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted">
+                            +{selectedOccupancyEntry.occupants.length - 1} lệnh khác
+                          </span>
+                        </AppTooltip>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {selectedFreeCode !== null && (
+                  <button
+                    type="button"
+                    aria-label="Bỏ chọn phím"
+                    onClick={() => setSelectedFreeCode(null)}
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-secondary hover:text-foreground cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2.3} />
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        ) : (
+          /* Live Spotlight Card */
+          <section
+            aria-label="Màn hình hiển thị phím đang bấm"
+            className={cn(
+              "relative order-1 min-w-0 overflow-hidden rounded-2xl border bg-surface/90 p-4 transition-colors sm:p-5 lg:order-1",
+              history.length > 0 ? "lg:col-span-8" : "lg:col-span-12",
+              hasCompletedCombo
+                ? "border-emerald-400/60"
+                : isPinned
+                  ? "border-sky-400/60"
+                  : "border-border/80"
+            )}
+          >
           {/* Atmospheric radial halo */}
           <div
             aria-hidden
@@ -578,7 +1109,10 @@ export function LiveInspectorView() {
                         <p className="text-xs font-medium text-muted">
                           {displayedEntry.primaryMatch.nameEn}
                         </p>
-                        {displayedEntry.primaryMatch.valdemarNoteVi && (
+                        {displayedEntry.primaryMatch.valdemarNoteVi &&
+                          (!isCustomProfile ||
+                            displayedEntry.primaryMatch.category ===
+                              "grid-card") && (
                           <p className="text-xs leading-relaxed text-muted/95">
                             {displayedEntry.primaryMatch.valdemarNoteVi}
                           </p>
@@ -611,7 +1145,9 @@ export function LiveInspectorView() {
                             <div className="text-[11px] font-normal text-muted">
                               {sec.nameEn}
                             </div>
-                            {sec.valdemarNoteVi && (
+                            {sec.valdemarNoteVi &&
+                              (!isCustomProfile ||
+                                sec.category === "grid-card") && (
                               <p className="border-t border-border/60 pt-1 text-[11px] font-normal leading-snug text-muted">
                                 {sec.valdemarNoteVi}
                               </p>
@@ -750,23 +1286,28 @@ export function LiveInspectorView() {
               </div>
             )}
           </section>
+        )}
 
         {/* Full-Width Reused SSOT Interactive Keyboard + Gaming Mouse (identical proportions to /, /learn, /combo) */}
         <div className="order-2 min-w-0 lg:order-3 lg:col-span-12">
           <ResponsiveKeyboardSurface
-            targetCombos={keyboardTargetCombos}
-            correctCodes={keyboardCorrectCodes}
-            dimTargetHint={isUnboundDisplayed}
-            latchedModifiers={stickyModifiers}
+            targetCombos={isFreeMode ? EMPTY_COMBOS : keyboardTargetCombos}
+            correctCodes={isFreeMode ? EMPTY_STRING_SET : keyboardCorrectCodes}
+            dimTargetHint={isFreeMode ? false : isUnboundDisplayed}
+            latchedModifiers={isFreeMode ? freeModifiers : stickyModifiers}
             showZoneColors={keyboardMode === "guided"}
             showValdemarHints={keyboardMode === "guided"}
+            freeKeyOccupancy={occupancyReport?.byCode}
+            freeKeyHighlightCodes={freeKeyHighlightCodes}
+            freeKeyDimCodes={freeKeyDimCodes}
+            selectedKeyCode={effectiveSelectedCode}
             compact
-            onKeyClick={handleVirtualKeyClick}
+            onKeyClick={isFreeMode ? handleFreeModeKeyClick : handleVirtualKeyClick}
           />
         </div>
 
         {/* Numbered Command History Log — only visible once user starts pressing keys */}
-        {history.length > 0 && (
+        {!isFreeMode && history.length > 0 && (
           <div className="order-3 min-w-0 lg:relative lg:order-2 lg:col-span-4">
             <aside
               aria-label="Lịch sử lệnh đã bấm"
@@ -875,5 +1416,13 @@ export function LiveInspectorView() {
         )}
       </div>
     </div>
+  );
+}
+
+export function LiveInspectorView() {
+  return (
+    <ViewSuspense label="Đang tải kiểm tra phím...">
+      <LiveInspectorViewInner />
+    </ViewSuspense>
   );
 }

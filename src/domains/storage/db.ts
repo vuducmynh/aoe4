@@ -1,8 +1,14 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { CommandMastery, HintLevel } from "@/domains/practice";
 
+export const VALDY_DEFAULT_PROFILE_ID = "valdy-default";
+export const LEGACY_CUSTOM_PROFILE_ID = "active-custom";
+
 export interface StoredCustomProfile {
-  id: "active-custom";
+  /** Unique profile id (e.g. "custom-..." or legacy migrated "active-custom") */
+  id: string;
+  /** Profile display name parsed from `.rkp` (or filename fallback) */
+  name: string;
   fileName: string;
   rawContent: string;
   uploadedAt: string;
@@ -15,7 +21,12 @@ export interface UserPreferences {
   soundEnabled: boolean;
   selectedCiv: string;
   checkedSettingsIds: string[];
-  excludedCommands: string[] | null; // null = use catalog defaults
+  /** Legacy & Valdy default excluded commands (null = use catalog defaults) */
+  excludedCommands: string[] | null;
+  /** Currently active profile ID ("valdy-default" or a custom profile id) */
+  activeProfileId: string;
+  /** Per-custom-profile excluded command lists (Valdy continues reading/writing `excludedCommands`) */
+  excludedCommandsByProfile: Record<string, string[] | null>;
   fullscreenTipDismissed: boolean;
   autoFullscreenOnPractice: boolean;
   updatedAt: string;
@@ -47,15 +58,84 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   selectedCiv: "standard",
   checkedSettingsIds: [],
   excludedCommands: null,
+  activeProfileId: VALDY_DEFAULT_PROFILE_ID,
+  excludedCommandsByProfile: {},
   fullscreenTipDismissed: false,
   autoFullscreenOnPractice: false,
   updatedAt: new Date(0).toISOString(),
 };
 
+function sanitizeExcludedByProfile(
+  raw: unknown
+): Record<string, string[] | null> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const clean: Record<string, string[] | null> = {};
+  for (const [profileId, val] of Object.entries(
+    raw as Record<string, unknown>
+  )) {
+    if (!profileId || profileId === VALDY_DEFAULT_PROFILE_ID) continue;
+    if (val === null) {
+      clean[profileId] = null;
+    } else if (Array.isArray(val)) {
+      clean[profileId] = val.filter((x): x is string => typeof x === "string");
+    }
+  }
+  return clean;
+}
+
+function extractProfileNameFallback(
+  fileName: string,
+  rawContent?: string
+): string {
+  if (rawContent) {
+    const match = /\bname\s*=\s*"([^"]+)"/.exec(rawContent);
+    if (match?.[1]?.trim()) {
+      return match[1].trim();
+    }
+  }
+  const stripped = fileName.replace(/\.rkp$/i, "").trim();
+  return stripped || "Custom Profile";
+}
+
+function normalizeStoredProfile(
+  raw: Partial<StoredCustomProfile> & {
+    id: string;
+    fileName: string;
+    rawContent: string;
+  }
+): { entry: StoredCustomProfile; migrated: boolean } {
+  const hasValidName = typeof raw.name === "string" && raw.name.trim().length > 0;
+  const hasValidDate =
+    typeof raw.uploadedAt === "string" && raw.uploadedAt.trim().length > 0;
+  const entry: StoredCustomProfile = {
+    id: raw.id,
+    name: hasValidName
+      ? raw.name!.trim()
+      : extractProfileNameFallback(raw.fileName, raw.rawContent),
+    fileName: raw.fileName,
+    rawContent: raw.rawContent,
+    uploadedAt: hasValidDate ? raw.uploadedAt! : new Date().toISOString(),
+  };
+  return { entry, migrated: !hasValidName || !hasValidDate };
+}
+
+export function createCustomProfileId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `custom-${Date.now().toString(36)}-${rand}`;
+}
+
 export function mergePreferencesWithDefaults(
   saved?: Partial<UserPreferences> | null
 ): UserPreferences {
   if (!saved) return DEFAULT_PREFERENCES;
+  const activeProfileId =
+    typeof saved.activeProfileId === "string" &&
+    saved.activeProfileId.trim().length > 0
+      ? saved.activeProfileId.trim()
+      : DEFAULT_PREFERENCES.activeProfileId;
+
   return {
     ...DEFAULT_PREFERENCES,
     ...saved,
@@ -77,6 +157,10 @@ export function mergePreferencesWithDefaults(
       saved.excludedCommands === undefined
         ? DEFAULT_PREFERENCES.excludedCommands
         : saved.excludedCommands,
+    activeProfileId,
+    excludedCommandsByProfile: sanitizeExcludedByProfile(
+      saved.excludedCommandsByProfile
+    ),
     fullscreenTipDismissed:
       typeof saved.fullscreenTipDismissed === "boolean"
         ? saved.fullscreenTipDismissed
@@ -86,6 +170,39 @@ export function mergePreferencesWithDefaults(
         ? saved.autoFullscreenOnPractice
         : DEFAULT_PREFERENCES.autoFullscreenOnPractice,
     updatedAt: saved.updatedAt ?? DEFAULT_PREFERENCES.updatedAt,
+  };
+}
+
+/**
+ * Helper to read the active excluded-commands array for a given profile ID.
+ * Valdy continues using legacy `prefs.excludedCommands` for 100% backward compatibility.
+ */
+export function getExcludedCommandsForProfile(
+  prefs: UserPreferences,
+  profileId: string
+): string[] | null {
+  if (profileId === VALDY_DEFAULT_PROFILE_ID) {
+    return prefs.excludedCommands;
+  }
+  return prefs.excludedCommandsByProfile[profileId] ?? null;
+}
+
+/**
+ * Helper to construct a preferences patch updating exclusions for a specific profile ID.
+ */
+export function buildExcludedCommandsPatch(
+  prefs: UserPreferences,
+  profileId: string,
+  excluded: string[] | null
+): Partial<UserPreferences> {
+  if (profileId === VALDY_DEFAULT_PROFILE_ID) {
+    return { excludedCommands: excluded };
+  }
+  return {
+    excludedCommandsByProfile: {
+      ...prefs.excludedCommandsByProfile,
+      [profileId]: excluded,
+    },
   };
 }
 
@@ -129,44 +246,131 @@ function getDb(): Promise<IDBPDatabase<Aoe4TrainerDB>> {
   return dbPromise;
 }
 
+/**
+ * Loads all saved custom profiles from IndexedDB (sorted newest first).
+ * Seamlessly auto-migrates any legacy `id === "active-custom"` record without data loss.
+ */
+export async function loadAllCustomProfiles(): Promise<StoredCustomProfile[]> {
+  if (!isIdbAvailable()) return [];
+  try {
+    const db = await getDb();
+    const rawAll = await db.getAll("profiles");
+    const result: StoredCustomProfile[] = [];
+    const toPersist: StoredCustomProfile[] = [];
+
+    for (const item of rawAll) {
+      if (
+        !item ||
+        typeof item.id !== "string" ||
+        !item.id ||
+        item.id === VALDY_DEFAULT_PROFILE_ID ||
+        typeof item.fileName !== "string" ||
+        typeof item.rawContent !== "string"
+      ) {
+        continue;
+      }
+      const { entry, migrated } = normalizeStoredProfile(item);
+      result.push(entry);
+      if (migrated) {
+        toPersist.push(entry);
+      }
+    }
+
+    if (toPersist.length > 0) {
+      try {
+        const tx = db.transaction("profiles", "readwrite");
+        for (const entry of toPersist) {
+          await tx.store.put(entry);
+        }
+        await tx.done;
+      } catch {
+        // Ignore storage write errors in restricted/private mode
+      }
+    }
+
+    return result.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Saves or updates a custom profile entry in IndexedDB.
+ * Refuses overwriting the built-in immutable Valdy default profile ID.
+ */
+export async function saveCustomProfileEntry(
+  entry: StoredCustomProfile
+): Promise<StoredCustomProfile> {
+  if (entry.id === VALDY_DEFAULT_PROFILE_ID) {
+    throw new Error("Không thể ghi đè hồ sơ mặc định Valdy.");
+  }
+  const { entry: normalized } = normalizeStoredProfile(entry);
+  if (!isIdbAvailable()) return normalized;
+  try {
+    const db = await getDb();
+    await db.put("profiles", normalized);
+  } catch {
+    // Safari Private Mode / storage quota fallback: keep working in-memory
+  }
+  return normalized;
+}
+
+/**
+ * Deletes a custom profile entry by ID from IndexedDB.
+ * Refuses deleting the built-in immutable Valdy default profile ID.
+ */
+export async function deleteCustomProfileEntry(id: string): Promise<void> {
+  if (!id || id === VALDY_DEFAULT_PROFILE_ID) return;
+  if (!isIdbAvailable()) return;
+  try {
+    const db = await getDb();
+    await db.delete("profiles", id);
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
+
+/**
+ * Backward-compatible single-profile loader (returns legacy `active-custom` or newest custom profile).
+ */
 export async function loadCustomProfile(): Promise<StoredCustomProfile | null> {
   if (!isIdbAvailable()) return null;
   try {
     const db = await getDb();
-    return (await db.get("profiles", "active-custom")) ?? null;
+    const legacy = await db.get("profiles", LEGACY_CUSTOM_PROFILE_ID);
+    if (legacy) {
+      return normalizeStoredProfile(legacy).entry;
+    }
+    const all = await loadAllCustomProfiles();
+    return all[0] ?? null;
   } catch {
     return null;
   }
 }
 
+/**
+ * Backward-compatible single-profile saver (writes to legacy `active-custom` slot).
+ */
 export async function saveCustomProfile(
   fileName: string,
-  rawContent: string
+  rawContent: string,
+  name?: string
 ): Promise<StoredCustomProfile> {
   const record: StoredCustomProfile = {
-    id: "active-custom",
+    id: LEGACY_CUSTOM_PROFILE_ID,
+    name: name?.trim() || extractProfileNameFallback(fileName, rawContent),
     fileName,
     rawContent,
     uploadedAt: new Date().toISOString(),
   };
-  if (!isIdbAvailable()) return record;
-  try {
-    const db = await getDb();
-    await db.put("profiles", record);
-  } catch {
-    // Safari Private Mode / storage quota fallback: keep working in-memory
-  }
-  return record;
+  return saveCustomProfileEntry(record);
 }
 
+/**
+ * Backward-compatible single-profile remover (deletes legacy `active-custom` slot).
+ */
 export async function clearCustomProfile(): Promise<void> {
-  if (!isIdbAvailable()) return;
-  try {
-    const db = await getDb();
-    await db.delete("profiles", "active-custom");
-  } catch {
-    // Ignore storage errors gracefully
-  }
+  return deleteCustomProfileEntry(LEGACY_CUSTOM_PROFILE_ID);
 }
 
 export async function loadPreferences(): Promise<UserPreferences> {
@@ -174,7 +378,24 @@ export async function loadPreferences(): Promise<UserPreferences> {
   try {
     const db = await getDb();
     const saved = await db.get("preferences", "prefs");
-    const resolved = mergePreferencesWithDefaults(saved);
+    let resolved = mergePreferencesWithDefaults(saved);
+
+    // Seamless legacy upgrade: if `activeProfileId` was never explicitly stored yet
+    // and a legacy `active-custom` profile exists, select it automatically.
+    if (!saved?.activeProfileId) {
+      try {
+        const legacyProfile = await db.get("profiles", LEGACY_CUSTOM_PROFILE_ID);
+        if (legacyProfile) {
+          resolved = {
+            ...resolved,
+            activeProfileId: LEGACY_CUSTOM_PROFILE_ID,
+          };
+        }
+      } catch {
+        // Ignore profile lookup errors
+      }
+    }
+
     lastKnownPrefs = resolved;
     return resolved;
   } catch {

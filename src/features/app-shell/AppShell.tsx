@@ -195,7 +195,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     router.push(target && !target.startsWith("/inspect") ? target : "/");
   }, [router]);
 
-  const { activeProfile } = useProfile();
+  const { activeProfile, isCustomProfile, savedProfiles } = useProfile();
   const { preferences, updatePreferences } = usePreferences();
   const pwa = usePwa();
   const device = useDeviceProfile();
@@ -385,7 +385,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             <AppTooltip
               content={
                 <div className="space-y-0.5">
-                  <div className="font-bold">Hồ sơ: {activeProfile.name}</div>
+                  <div className="font-bold">
+                    Hồ sơ: {activeProfile.name}
+                    {savedProfiles.length > 1 ? ` (${savedProfiles.length})` : ""}
+                  </div>
+                  <div className="font-mono text-[10px] text-muted">
+                    {activeProfile.fileName}
+                  </div>
                   <div className="text-[11px] text-muted">
                     Quản lý file .rkp &amp; bật/tắt phím luyện tập
                   </div>
@@ -398,14 +404,16 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-expanded={isDrawerOpen}
                 onClick={openDrawer}
                 className={cn(
-                  "touch-key inline-flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:w-auto lg:px-2.5",
+                  "touch-key relative inline-flex h-8 w-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:w-auto lg:px-2.5",
                   isDrawerOpen
                     ? "border-amber-400 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                    : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50"
+                    : isCustomProfile
+                      ? "border-amber-400/55 bg-amber-500/10 text-foreground hover:border-amber-400"
+                      : "border-border bg-surface-secondary/80 text-foreground hover:border-amber-400/50"
                 )}
               >
                 <HugeiconsIcon icon={SlidersHorizontalIcon} size={14} strokeWidth={2} />
-                <span className="hidden max-w-[130px] truncate font-mono text-[11px] lg:inline">
+                <span className="hidden max-w-[110px] truncate font-mono text-[11px] lg:inline">
                   {activeProfile.name}
                 </span>
               </button>
