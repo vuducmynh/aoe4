@@ -32,6 +32,19 @@ import { DEFAULT_DESKTOP_SIGNALS, resolveDeviceLayout } from "../../device";
 import type { NormalizedKeyCombo } from "../types";
 import { COMMANDS_CATALOG, getCommandSearchFields, isSystemNoiseCommand } from "../../aoe4/commands-catalog";
 import { filterAndSortFuzzy } from "../../../shared/utils/fuzzy-search";
+import {
+  COMPACT_ANSI_MAIN_ROWS,
+  COMPACT_ANSI_RIGHT_ROWS,
+  COMPACT_MAIN_KEY_CODES,
+  COMPACT_SECONDARY_KEY_CODES,
+  COMPACT_ZONE_LEGEND,
+  isKeyOnSecondaryLayer,
+  MAIN_KEYBOARD_ROWS,
+  NAV_CLUSTER_KEY_CODES,
+  NAV_CLUSTER_ROWS,
+  TABLET_MAIN_KEY_CODES,
+  ZONE_LEGEND,
+} from "../../../features/keyboard/keyboard-layout";
 
 describe("RKP Parser & Curriculum Integration", () => {
   it("parses bundled Valdy.rkp accurately", () => {
@@ -272,7 +285,7 @@ describe("Device Layout Detector", () => {
       isCoarsePointer: true,
       hasHover: false,
       inputModality: "touch",
-      keyboardSurface: "tkl-fluid",
+      keyboardSurface: "ansi-tablet",
       navPlacement: "top-compact",
       showDesktopShortcuts: false,
       canUseKeyboardLock: false,
@@ -293,7 +306,7 @@ describe("Device Layout Detector", () => {
       isCoarsePointer: true,
       hasHover: true,
       inputModality: "keyboard",
-      keyboardSurface: "tkl-fluid",
+      keyboardSurface: "ansi-tablet",
       navPlacement: "top-compact",
       showDesktopShortcuts: true,
       canUseKeyboardLock: true,
@@ -340,7 +353,7 @@ describe("Device Layout Detector", () => {
     assert.equal(keyboardProfile.hideGridKeyboard, false);
   });
 
-  it("resolves Phone Portrait 390x844 for both touch (tactical-pad) and keyboard (tkl-fluid)", () => {
+  it("resolves Phone Portrait 390x844 to ansi-compact with touch-only hideGridKeyboard", () => {
     const touchProfile = resolveDeviceLayout({
       width: 390,
       height: 844,
@@ -355,7 +368,7 @@ describe("Device Layout Detector", () => {
       isCoarsePointer: true,
       hasHover: false,
       inputModality: "touch",
-      keyboardSurface: "tactical-pad",
+      keyboardSurface: "ansi-compact",
       navPlacement: "bottom",
       showDesktopShortcuts: false,
       canUseKeyboardLock: false,
@@ -376,7 +389,7 @@ describe("Device Layout Detector", () => {
       isCoarsePointer: true,
       hasHover: false,
       inputModality: "keyboard",
-      keyboardSurface: "tkl-fluid",
+      keyboardSurface: "ansi-compact",
       navPlacement: "bottom",
       showDesktopShortcuts: true,
       canUseKeyboardLock: false,
@@ -384,7 +397,7 @@ describe("Device Layout Detector", () => {
     });
   });
 
-  it("resolves Phone Landscape 844x390 and tablet-sm breakpoint boundaries", () => {
+  it("resolves Phone Landscape 844x390 and tablet-sm breakpoint boundaries to ansi-tablet", () => {
     const phoneLandscape = resolveDeviceLayout({
       width: 844,
       height: 390,
@@ -399,7 +412,7 @@ describe("Device Layout Detector", () => {
       isCoarsePointer: true,
       hasHover: false,
       inputModality: "touch",
-      keyboardSurface: "tkl-fluid",
+      keyboardSurface: "ansi-tablet",
       navPlacement: "top-compact",
       showDesktopShortcuts: false,
       canUseKeyboardLock: false,
@@ -416,9 +429,107 @@ describe("Device Layout Detector", () => {
     });
     assert.equal(tabletSm.viewportClass, "tablet-sm");
     assert.equal(tabletSm.orientation, "portrait");
-    assert.equal(tabletSm.keyboardSurface, "tkl-fluid");
+    assert.equal(tabletSm.keyboardSurface, "ansi-tablet");
     assert.equal(tabletSm.navPlacement, "bottom");
     assert.equal(tabletSm.hideGridKeyboard, false);
+  });
+});
+
+describe("ANSI Keyboard Layout Integrity", () => {
+  it("sums every COMPACT_ANSI_MAIN_ROWS row to 11.0 ± 0.01 and every COMPACT_ANSI_RIGHT_ROWS row to 4.0 ± 0.01", () => {
+    assert.equal(COMPACT_ANSI_MAIN_ROWS.length, 6);
+    for (const [idx, row] of COMPACT_ANSI_MAIN_ROWS.entries()) {
+      const sum = row.reduce((acc, spec) => acc + (spec.width ?? 1), 0);
+      assert.ok(
+        Math.abs(sum - 11.0) <= 0.01,
+        `COMPACT_ANSI_MAIN_ROWS[${idx}] width sum expected 11.0 ± 0.01, got ${sum}`
+      );
+    }
+
+    assert.equal(COMPACT_ANSI_RIGHT_ROWS.length, 6);
+    for (const [idx, row] of COMPACT_ANSI_RIGHT_ROWS.entries()) {
+      const sum = row.reduce((acc, spec) => acc + (spec.width ?? 1), 0);
+      assert.ok(
+        Math.abs(sum - 4.0) <= 0.01,
+        `COMPACT_ANSI_RIGHT_ROWS[${idx}] width sum expected 4.0 ± 0.01, got ${sum}`
+      );
+    }
+  });
+
+  it("covers 100% of real TKL keys across compact main + secondary layers with SSOT metadata", () => {
+    const baseSpecMap = new Map(
+      [...MAIN_KEYBOARD_ROWS, ...NAV_CLUSTER_ROWS]
+        .flat()
+        .filter((spec) => !spec.isSpacer && spec.code !== "__fn")
+        .map((spec) => [spec.code, spec])
+    );
+
+    assert.equal(COMPACT_MAIN_KEY_CODES.has("__layer_toggle"), false);
+
+    // Compact main & secondary sets must be disjoint
+    for (const code of COMPACT_MAIN_KEY_CODES) {
+      assert.equal(
+        COMPACT_SECONDARY_KEY_CODES.has(code),
+        false,
+        `Key "${code}" duplicated between compact main and secondary layers`
+      );
+    }
+
+    const compactUnion = new Set([
+      ...COMPACT_MAIN_KEY_CODES,
+      ...COMPACT_SECONDARY_KEY_CODES,
+    ]);
+
+    for (const code of baseSpecMap.keys()) {
+      assert.equal(
+        compactUnion.has(code),
+        true,
+        `Real TKL key "${code}" missing from compact main + secondary union`
+      );
+    }
+    assert.equal(compactUnion.size, baseSpecMap.size);
+
+    // Metadata SSOT check (label, subLabel, zone, valdemarHint match MAIN_KEYBOARD_ROWS)
+    for (const spec of [...COMPACT_ANSI_MAIN_ROWS, ...COMPACT_ANSI_RIGHT_ROWS].flat()) {
+      if (spec.isSpacer || spec.code === "__layer_toggle") continue;
+      const base = baseSpecMap.get(spec.code);
+      assert.ok(base, `Unexpected compact key code "${spec.code}"`);
+      assert.equal(spec.label, base.label);
+      assert.equal(spec.subLabel, base.subLabel);
+      assert.equal(spec.zone, base.zone);
+      assert.equal(spec.valdemarHint, base.valdemarHint);
+    }
+
+    // Tablet & Nav key code sets
+    assert.equal(TABLET_MAIN_KEY_CODES.has("Digit5"), true);
+    assert.equal(TABLET_MAIN_KEY_CODES.has("F12"), true);
+    assert.equal(TABLET_MAIN_KEY_CODES.has("PageDown"), false);
+    assert.equal(NAV_CLUSTER_KEY_CODES.has("PageDown"), true);
+    assert.equal(NAV_CLUSTER_KEY_CODES.has("ArrowUp"), true);
+    assert.equal(NAV_CLUSTER_KEY_CODES.has("Digit5"), false);
+
+    // Compact zone legend preserves all zones/dotClasses with concise labels
+    assert.equal(COMPACT_ZONE_LEGEND.length, ZONE_LEGEND.length);
+    assert.deepEqual(
+      COMPACT_ZONE_LEGEND.map((z) => z.labelVi),
+      ["1–4 Quân", "5 TC", "6–0 Nhà", "F1–F6", "Ctrl", "Ngón cái"]
+    );
+  });
+
+  it("classifies secondary-layer keys accurately for each surfaceMode", () => {
+    assert.equal(isKeyOnSecondaryLayer("ansi-compact", "PageDown"), true);
+    assert.equal(isKeyOnSecondaryLayer("ansi-compact", "F9"), true);
+    assert.equal(isKeyOnSecondaryLayer("ansi-compact", "Enter"), true);
+    assert.equal(isKeyOnSecondaryLayer("ansi-compact", "Numpad1"), true);
+    assert.equal(isKeyOnSecondaryLayer("ansi-compact", "Digit5"), false);
+    assert.equal(isKeyOnSecondaryLayer("ansi-compact", "MouseX2"), false);
+
+    assert.equal(isKeyOnSecondaryLayer("ansi-tablet", "PageDown"), true);
+    assert.equal(isKeyOnSecondaryLayer("ansi-tablet", "F12"), false);
+    assert.equal(isKeyOnSecondaryLayer("ansi-tablet", "Digit5"), false);
+
+    assert.equal(isKeyOnSecondaryLayer("tkl-desktop", "PageDown"), false);
+    assert.equal(isKeyOnSecondaryLayer("tkl-desktop", "F9"), false);
   });
 });
 

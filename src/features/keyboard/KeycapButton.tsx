@@ -1,10 +1,12 @@
 "use client";
 
-import { memo, useCallback } from "react";
+import { memo, useCallback, useRef, type PointerEvent } from "react";
 import { useIsKeyPressed } from "@/features/practice-shared/pressed-keys-store";
 import { cn } from "@/shared/utils/cn";
 import type { ValdemarKeyZone } from "./keyboard-layout";
 import { resolveKeycapStateClasses } from "./keycap-styles";
+
+const TOUCH_CLICK_GUARD_MS = 450;
 
 export interface KeycapOverlaysProps {
   badges?: readonly number[];
@@ -33,7 +35,7 @@ export const KeycapOverlays = memo(function KeycapOverlays({
   return (
     <>
       {hasBadges && badges && (
-        <span className="pointer-events-none absolute -top-1.5 -right-1 flex items-center gap-0.5">
+        <span className="pointer-events-none absolute -top-1.5 -right-1 z-20 flex items-center gap-0.5">
           {collapseBadges ? (
             <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-slate-950 px-1 font-mono text-[8px] font-bold text-amber-300 ring-1 ring-amber-400 shadow">
               {badges.join("·")}
@@ -52,7 +54,7 @@ export const KeycapOverlays = memo(function KeycapOverlays({
       )}
 
       {isDoubleTap && !isWrong && (
-        <span className="pointer-events-none absolute -top-1.5 -left-1 rounded-full bg-sky-500 px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white shadow">
+        <span className="pointer-events-none absolute -top-1.5 -left-1 z-20 rounded-full bg-sky-500 px-1 py-0.5 font-mono text-[9px] font-extrabold leading-none text-white shadow">
           ×2
         </span>
       )}
@@ -60,17 +62,12 @@ export const KeycapOverlays = memo(function KeycapOverlays({
       {isLatched && !isWrong && !isCorrect && (
         <span
           className={cn(
-            "pointer-events-none absolute -top-1.5 inline-flex items-center gap-0.5 rounded-full bg-cyan-400 px-1 py-0.5 font-mono text-[7px] font-extrabold leading-none text-slate-950 shadow ring-1 ring-cyan-100/80",
+            "pointer-events-none absolute -top-1.5 z-20 inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-cyan-400 px-1 py-0.5 font-mono text-[7px] font-extrabold leading-none text-slate-950 shadow ring-1 ring-cyan-100/80",
             !compactLatch && "@[680px]:text-[8px]",
             hasBadges ? "-left-1" : "right-0.5"
           )}
         >
-          <span
-            className={cn(
-              "rounded-full bg-slate-950",
-              compactLatch ? "h-1.5 w-1.5" : "h-1 w-1"
-            )}
-          />
+          <span className="h-1 w-1 rounded-full bg-slate-950" />
           GIỮ
         </span>
       )}
@@ -84,7 +81,7 @@ export interface KeycapButtonProps {
   hint?: string;
   zone?: ValdemarKeyZone;
   widthU?: number;
-  variant: "tkl" | "tactical";
+  variant: "tkl" | "compact";
   isNavKey?: boolean;
   compact?: boolean;
   keyHeightClass?: string;
@@ -104,9 +101,12 @@ export interface KeycapButtonProps {
 }
 
 /**
- * Memoized single mechanical keycap shared by InteractiveKeyboard and TacticalTouchPad.
- * Subscribes per-key via `useIsKeyPressed(code)` so keydown/keyup only re-renders 1 key.
- * Renders `__fn` as an inert decorative keycap so clicking it never triggers a false wrong input.
+ * Memoized single mechanical keycap shared across Desktop TKL, Tablet ANSI, and Compact Phone ANSI.
+ * - Subscribes per-key via `useIsKeyPressed(code)` so keydown/keyup only re-renders 1 key.
+ * - Fires instantly on touch `pointerdown` (0ms latency for fast taps & double-taps like `5 ×2`)
+ *   while guarding synthetic `click` with a timestamp ref so touch never double-fires and mouse/keyboard
+ *   continue to activate identically via `onClick`.
+ * - Renders `__fn` as an inert decorative keycap so clicking it never triggers a false wrong input.
  */
 export const KeycapButton = memo(function KeycapButton({
   code,
@@ -134,9 +134,30 @@ export const KeycapButton = memo(function KeycapButton({
 }: KeycapButtonProps) {
   const isPressed = useIsKeyPressed(code);
   const isInert = code === "__fn";
+  const lastTouchDownAtRef = useRef(-Infinity);
+
+  const handlePointerDown = useCallback(
+    (e: PointerEvent<HTMLButtonElement>) => {
+      if (isInert || e.pointerType !== "touch") return;
+      lastTouchDownAtRef.current = performance.now();
+      onKeyClick?.(code, isMouse, mouseButton);
+    },
+    [code, isInert, isMouse, mouseButton, onKeyClick]
+  );
+
+  const handlePointerUp = useCallback(
+    (e: PointerEvent<HTMLButtonElement>) => {
+      if (isInert || e.pointerType !== "touch") return;
+      lastTouchDownAtRef.current = performance.now();
+    },
+    [isInert]
+  );
 
   const handleClick = useCallback(() => {
     if (isInert) return;
+    if (performance.now() - lastTouchDownAtRef.current < TOUCH_CLICK_GUARD_MS) {
+      return;
+    }
     onKeyClick?.(code, isMouse, mouseButton);
   }, [code, isInert, isMouse, mouseButton, onKeyClick]);
 
@@ -160,8 +181,11 @@ export const KeycapButton = memo(function KeycapButton({
         : "opacity-75";
 
   const labelClass =
-    variant === "tactical"
-      ? "max-w-full truncate font-mono text-xs font-bold leading-none tracking-tight"
+    variant === "compact"
+      ? cn(
+          "max-w-full truncate font-mono font-semibold leading-none tracking-tight",
+          label.length >= 3 ? "text-[9.5px]" : "text-[11px]"
+        )
       : cn(
           "max-w-full truncate font-mono font-semibold leading-none tracking-tight",
           isNavKey
@@ -171,21 +195,15 @@ export const KeycapButton = memo(function KeycapButton({
               : "text-[9px] @[680px]:text-[10px] @[860px]:text-xs lg:text-xs"
         );
 
-  const hintClass =
-    variant === "tactical"
-      ? cn(
-          "mt-0.5 max-w-full truncate px-0.5 text-[8px] leading-tight font-medium",
-          hintColorClass
-        )
-      : cn(
-          "hidden @[520px]:block mt-0.5 max-w-full truncate px-0.5 text-[7px] @[680px]:text-[8px] leading-tight font-medium",
-          hintColorClass
-        );
+  const hintClass = cn(
+    "hidden @[520px]:block mt-0.5 max-w-full truncate px-0.5 text-[7px] @[680px]:text-[8px] leading-tight font-medium",
+    hintColorClass
+  );
 
   const sharedClass = cn(
     "aoe-keycap relative flex min-w-0 flex-col items-center justify-center border select-none",
-    variant === "tactical"
-      ? "touch-key min-h-[44px] rounded-xl px-1 py-1"
+    variant === "compact"
+      ? cn("min-h-[38px] rounded-md px-0 active:translate-y-[1.5px]", keyHeightClass)
       : cn("rounded-md @[680px]:rounded-lg px-0.5", keyHeightClass),
     isInert
       ? "cursor-default opacity-70"
@@ -194,9 +212,7 @@ export const KeycapButton = memo(function KeycapButton({
   );
 
   const flexStyle =
-    variant === "tkl" && widthU !== undefined
-      ? { flexGrow: widthU, flexBasis: 0 }
-      : undefined;
+    widthU !== undefined ? { flexGrow: widthU, flexBasis: 0 } : undefined;
 
   if (isInert) {
     return (
@@ -214,8 +230,11 @@ export const KeycapButton = memo(function KeycapButton({
   return (
     <button
       type="button"
+      data-key-code={code}
       data-pressed={isPressed ? "true" : "false"}
       aria-pressed={isLatched || undefined}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
       onClick={handleClick}
       style={flexStyle}
       title={hint ? `${label} — ${hint}` : label}
@@ -227,12 +246,14 @@ export const KeycapButton = memo(function KeycapButton({
         isLatched={isLatched}
         isWrong={isWrong}
         isCorrect={isCorrect}
-        compactLatch={variant === "tactical"}
+        compactLatch={variant === "compact"}
       />
 
       <span className={labelClass}>{label}</span>
 
-      {showValdemarHints && hint && <span className={hintClass}>{hint}</span>}
+      {variant !== "compact" && showValdemarHints && hint && (
+        <span className={hintClass}>{hint}</span>
+      )}
     </button>
   );
 });

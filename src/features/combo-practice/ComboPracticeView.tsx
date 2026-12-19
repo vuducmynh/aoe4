@@ -526,7 +526,7 @@ function ComboPracticeInner() {
   const isTouch = device.inputModality === "touch";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5 sm:space-y-4">
       {/* Sleek HUD Toolbar */}
       <ArenaControlsBar
         hintLevel={preferences.hintLevel}
@@ -547,7 +547,7 @@ function ComboPracticeInner() {
                 searchable
                 searchPlaceholder="Tìm combo (proxy, delhi, 2tc, relic...)"
                 highlight
-                className="max-w-[230px]"
+                className="max-w-[210px] sm:max-w-[230px]"
               />
             )}
 
@@ -807,7 +807,7 @@ function ComboPracticeInner() {
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 className={cn(
-                  "touch-key flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  "cv-auto touch-key flex w-full min-w-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   combo.hasUnboundStep
                     ? "cursor-not-allowed border-dashed border-border opacity-55"
                     : active
@@ -815,7 +815,7 @@ function ComboPracticeInner() {
                       : "cursor-pointer border-border bg-surface/80 hover:border-amber-400/40"
                 )}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex w-full items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <AoeIcon
                       src={combo.heroIcon}

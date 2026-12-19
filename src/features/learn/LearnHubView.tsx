@@ -797,7 +797,7 @@ function LearnHubInner({
     : null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5 sm:space-y-4">
       {/* === UNIFIED 1-ROW HUD TOOLBAR (Reusing SSOT ArenaControlsBar!) === */}
       <ArenaControlsBar
         showKeyboardLock={activeTab !== "settings"}
@@ -882,7 +882,7 @@ function LearnHubInner({
                   searchable
                   searchPlaceholder="Tìm combo (proxy, delhi, 2tc, relic...)"
                   highlight
-                  className="max-w-[230px]"
+                  className="max-w-[210px] sm:max-w-[230px]"
                 />
                 <AppTooltip content="Xem minh họa tự động từng bước">
                   <button
@@ -1194,7 +1194,7 @@ function LearnHubInner({
                     type="button"
                     onClick={() => selectAtlasCommand(meta.command, true)}
                     className={cn(
-                      "touch-key flex items-center justify-between gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      "cv-auto touch-key flex w-full min-w-0 items-center justify-between gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                       active
                         ? "border-amber-400 bg-amber-500/12 ring-1 ring-amber-400/50"
                         : "border-border bg-surface/80 hover:border-amber-400/40"
@@ -1409,7 +1409,7 @@ function LearnHubInner({
                     type="button"
                     onClick={() => selectLearnCombo(combo.id, true)}
                     className={cn(
-                      "touch-key flex flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      "cv-auto touch-key flex w-full min-w-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                       combo.hasUnboundStep
                         ? selected
                           ? "border-dashed border-amber-400 bg-amber-500/10 opacity-85"
@@ -1419,7 +1419,7 @@ function LearnHubInner({
                           : "border-border bg-surface/80 hover:border-amber-400/40"
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex w-full items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <AoeIcon
                           src={combo.heroIcon}
@@ -1489,11 +1489,11 @@ function LearnHubInner({
                         key={item.id}
                         isSelected={checked}
                         onChange={() => void toggleSettingChecked(item.id)}
-                        className="block w-full"
+                        className="cv-auto block w-full min-w-0"
                       >
                         <Checkbox.Content
                           className={cn(
-                            "flex w-full items-start gap-3 rounded-xl border p-3.5 transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-accent",
+                            "flex w-full items-start gap-3 rounded-xl border p-3 transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-accent sm:p-3.5",
                             checked
                               ? "border-emerald-500/45 bg-emerald-500/[0.06]"
                               : "border-border bg-surface hover:border-amber-400/40"
@@ -1512,10 +1512,11 @@ function LearnHubInner({
                               >
                                 {item.settingNameVi}
                               </span>
-                              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-600 dark:text-amber-300">
+                              <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-600 sm:whitespace-nowrap dark:text-amber-300">
                                 <HugeiconsIcon
                                   icon={CheckmarkCircle02Icon}
                                   size={12}
+                                  className="shrink-0"
                                 />
                                 {item.recommendedValueVi}
                               </span>

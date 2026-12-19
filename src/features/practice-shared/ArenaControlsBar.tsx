@@ -55,9 +55,9 @@ export function ArenaControlsBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-border/80 bg-surface/85 px-2.5 py-1.5 backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border border-border/80 bg-surface/95 px-2.5 py-1.5 sm:gap-2 sm:px-3 sm:py-2 md:bg-surface/85 md:backdrop-blur-md">
         {/* Left: Mode-specific controls + Optional Hint Segmented Pill */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:gap-2">
           {leftSlot}
 
           {hintLevel && onHintLevelChange && (
@@ -85,7 +85,7 @@ export function ArenaControlsBar({
         </div>
 
         {/* Right: Telemetry + Compact Icon Toggles with Tooltips */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
           {rightSlot}
 
           {typeof adaptiveEnabled === "boolean" && onAdaptiveChange && (

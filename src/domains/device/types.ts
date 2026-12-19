@@ -4,7 +4,7 @@ export type OrientationKind = "portrait" | "landscape";
 
 export type InputModality = "touch" | "keyboard";
 
-export type KeyboardSurfaceKind = "tkl-desktop" | "tkl-fluid" | "tactical-pad";
+export type KeyboardSurfaceKind = "tkl-desktop" | "ansi-tablet" | "ansi-compact";
 
 export type NavPlacementKind = "top-full" | "top-compact" | "bottom";
 

@@ -212,7 +212,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
 
       {/* Top Game HUD Bar */}
-      <header className="sticky top-0 z-40 border-b border-border/65 bg-surface/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-border/65 bg-surface/98 md:bg-surface/85 md:backdrop-blur-xl">
         <div className="mx-auto flex h-12 max-w-[1280px] items-center justify-between gap-2 px-3 sm:px-4 md:h-14 lg:gap-3 lg:px-6">
           {/* Left: Compact Game Emblem */}
           <Link
@@ -360,14 +360,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Main Open Game Canvas */}
-      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-3 pt-3 pb-24 sm:px-6 sm:pt-5 md:pb-5">
+      <main className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-2 pt-2.5 pb-20 sm:px-6 sm:pt-5 md:pb-5">
         {children}
       </main>
 
       {/* Phone Native-PWA Bottom Tab Bar (< md) */}
       <nav
         aria-label="Chế độ luyện tập di động"
-        className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-surface/95 backdrop-blur-xl pb-safe"
+        className="md:hidden fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-surface/98 pb-safe"
       >
         <div className="mx-auto grid max-w-md grid-cols-4 px-1 pt-1">
           {GAME_MODES.map((mode) => {
@@ -376,9 +376,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 key={mode.id}
                 href={mode.href}
+                prefetch
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "touch-key relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition-colors select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  "touch-key relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[11px] font-bold transition duration-100 select-none active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                   active
                     ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
                     : "text-muted active:bg-surface-secondary"

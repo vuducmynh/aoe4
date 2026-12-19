@@ -44,11 +44,9 @@ export function resolveDeviceLayout(signals: DeviceSignals): DeviceProfile {
   const keyboardSurface: KeyboardSurfaceKind =
     viewportClass === "desktop"
       ? "tkl-desktop"
-      : viewportClass === "phone" &&
-          orientation === "portrait" &&
-          inputModality === "touch"
-        ? "tactical-pad"
-        : "tkl-fluid";
+      : viewportClass === "phone" && orientation === "portrait"
+        ? "ansi-compact"
+        : "ansi-tablet";
 
   const navPlacement: NavPlacementKind =
     width >= 1024 ? "top-full" : width >= 768 ? "top-compact" : "bottom";
@@ -56,7 +54,10 @@ export function resolveDeviceLayout(signals: DeviceSignals): DeviceProfile {
   const showDesktopShortcuts = inputModality === "keyboard";
   const canUseKeyboardLock =
     keyboardLockSupported && inputModality === "keyboard";
-  const hideGridKeyboard = keyboardSurface === "tactical-pad";
+  const hideGridKeyboard =
+    viewportClass === "phone" &&
+    orientation === "portrait" &&
+    inputModality === "touch";
 
   return {
     viewportClass,

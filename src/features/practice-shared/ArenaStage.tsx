@@ -21,10 +21,10 @@ export interface ArenaStageProps {
 }
 
 const HALO_BY_TONE: Record<ArenaStageTone, string> = {
-  idle: "bg-amber-500/12",
-  correct: "bg-emerald-500/25",
-  wrong: "bg-rose-500/25",
-  "double-tap": "bg-sky-500/25",
+  idle: "bg-[radial-gradient(circle,oklch(0.769_0.188_70.08/0.14),transparent_70%)]",
+  correct: "bg-[radial-gradient(circle,oklch(0.696_0.17_162.48/0.24),transparent_70%)]",
+  wrong: "bg-[radial-gradient(circle,oklch(0.645_0.246_16.439/0.24),transparent_70%)]",
+  "double-tap": "bg-[radial-gradient(circle,oklch(0.685_0.169_237.323/0.24),transparent_70%)]",
 };
 
 const ICON_RING_BY_TONE: Record<ArenaStageTone, string> = {
@@ -54,15 +54,17 @@ export const ArenaStage = memo(function ArenaStage({
     <section
       className={cn(
         "relative flex flex-1 flex-col items-center justify-center text-center",
-        compact ? "gap-2.5 py-2 sm:py-3" : "gap-3.5 py-3 sm:py-5",
+        compact
+          ? "gap-2 py-1.5 sm:gap-2.5 sm:py-3"
+          : "gap-2.5 py-2 sm:gap-3.5 sm:py-5",
         className
       )}
     >
       <div
         aria-hidden
         className={cn(
-          "pointer-events-none absolute top-1/2 left-1/2 -z-10 -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl transition-colors duration-200",
-          compact ? "h-44 w-44" : "h-56 w-56",
+          "pointer-events-none absolute top-1/2 left-1/2 -z-10 max-w-full -translate-x-1/2 -translate-y-1/2 rounded-full",
+          compact ? "h-56 w-56 sm:h-64 sm:w-64" : "h-64 w-64 sm:h-80 sm:w-80",
           HALO_BY_TONE[tone]
         )}
       />
@@ -76,6 +78,9 @@ export const ArenaStage = memo(function ArenaStage({
           src={iconSrc}
           alt={iconAlt ?? title}
           size={compact ? 52 : 68}
+          sizeClassName={
+            compact ? "size-12 sm:size-[52px]" : "size-14 sm:size-[68px]"
+          }
           rounded="lg"
           className={cn(
             "shadow-xl ring-2 transition-transform duration-150",
