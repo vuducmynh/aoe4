@@ -26,11 +26,20 @@ import {
   type GridSlotItem,
 } from "@/domains/aoe4";
 import {
+  advanceRequeueTurn,
+  clearRequeueItem,
+  createEmptyRequeueState,
   DOUBLE_TAP_WINDOW_MS,
   evaluatePracticeInput,
+  getPendingRequeueIds,
   pickNextAdaptiveItem,
+  scheduleRequeueMiss,
+  selectDueRequeueItem,
+  shouldTriggerRequeue,
   type DoubleTapState,
+  type HintLevel,
   type InputSnapshot,
+  type RequeueState,
 } from "@/domains/practice";
 import {
   createComboFromSpec,
@@ -472,12 +481,15 @@ function GridPracticeInner() {
   const poolRef = useRef<GridDrillTarget[]>(pool);
   const poolKeyRef = useRef<string>(poolKey);
   const adaptiveEnabledRef = useRef<boolean>(preferences.adaptiveEnabled);
+  const hintLevelRef = useRef<HintLevel>(preferences.hintLevel);
+  const requeueRef = useRef<RequeueState>(createEmptyRequeueState());
 
   useLayoutEffect(() => {
     poolRef.current = pool;
     poolKeyRef.current = poolKey;
     adaptiveEnabledRef.current = preferences.adaptiveEnabled;
-  }, [pool, poolKey, preferences.adaptiveEnabled]);
+    hintLevelRef.current = preferences.hintLevel;
+  }, [pool, poolKey, preferences.adaptiveEnabled, preferences.hintLevel]);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -496,6 +508,7 @@ function GridPracticeInner() {
     transitioningRef.current = false;
     missedRef.current = false;
     doubleTapRef.current = null;
+    requeueRef.current = createEmptyRequeueState();
     startRef.current = Date.now();
     clearStickyFnRef.current();
     return () => {
@@ -511,12 +524,33 @@ function GridPracticeInner() {
       doubleTapRef.current = null;
       clearStickyFnRef.current();
 
-      const next = pickNextAdaptiveItem({
-        pool: poolRef.current,
-        masteryMap: getMasterySnapshot(),
-        lastId,
-        adaptiveEnabled: adaptiveEnabledRef.current,
-      });
+      if (lastId !== null) {
+        requeueRef.current = advanceRequeueTurn(requeueRef.current);
+      }
+
+      const useRequeue = shouldTriggerRequeue(hintLevelRef.current);
+      let next: GridDrillTarget | null = null;
+      if (useRequeue) {
+        const dueResult = selectDueRequeueItem({
+          state: requeueRef.current,
+          pool: poolRef.current,
+          lastId,
+        });
+        requeueRef.current = dueResult.nextState;
+        next = dueResult.item;
+      }
+
+      if (!next) {
+        next = pickNextAdaptiveItem({
+          pool: poolRef.current,
+          masteryMap: getMasterySnapshot(),
+          lastId,
+          adaptiveEnabled: adaptiveEnabledRef.current,
+          excludeIds: useRequeue
+            ? getPendingRequeueIds(requeueRef.current)
+            : undefined,
+        });
+      }
 
       setDrillState(createInitialDrillState(poolKeyRef.current, next));
       startRef.current = Date.now();
@@ -601,6 +635,10 @@ function GridPracticeInner() {
               };
             });
             void recordAttempt(currentTarget.id, true, ms);
+            requeueRef.current = clearRequeueItem(
+              requeueRef.current,
+              currentTarget.id
+            );
           } else {
             setSessionMetrics((prev) => {
               const base =
@@ -664,6 +702,13 @@ function GridPracticeInner() {
             false,
             Math.max(80, snapshot.timestamp - startedAt)
           );
+          if (shouldTriggerRequeue(hintLevelRef.current)) {
+            requeueRef.current = scheduleRequeueMiss(
+              requeueRef.current,
+              currentTarget.id,
+              poolRef.current.length
+            );
+          }
         }
       }
     },
@@ -690,6 +735,9 @@ function GridPracticeInner() {
   const onArrowRight = useCallback(() => {
     if (!currentTarget) return;
     playPracticeSound("skip", preferences.soundEnabled);
+    if (!missedRef.current) {
+      requeueRef.current = clearRequeueItem(requeueRef.current, currentTarget.id);
+    }
     loadNext(currentTarget.id);
   }, [currentTarget, loadNext, preferences.soundEnabled]);
 

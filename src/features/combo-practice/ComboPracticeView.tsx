@@ -32,10 +32,19 @@ import {
   type ResolvedComboLesson,
 } from "@/domains/curriculum";
 import {
+  advanceRequeueTurn,
+  clearRequeueItem,
+  createEmptyRequeueState,
   DOUBLE_TAP_WINDOW_MS,
   evaluatePracticeInput,
+  getPendingRequeueIds,
+  scheduleRequeueMiss,
+  selectDueRequeueItem,
+  shouldTriggerRequeue,
   type DoubleTapState,
+  type HintLevel,
   type InputSnapshot,
+  type RequeueState,
 } from "@/domains/practice";
 import type { NormalizedKeyCombo } from "@/domains/rkp";
 import type { ComboFlowMode } from "@/domains/storage";
@@ -208,15 +217,22 @@ function ComboPracticeInner() {
   // Live refs read inside async timeouts (synced in useLayoutEffect — 0 render-phase ref writes)
   const flowModeRef = useRef<ComboFlowMode>(flowMode);
   const autoAdvanceRef = useRef<boolean>(autoAdvance);
+  const hintLevelRef = useRef<HintLevel>(preferences.hintLevel);
   const playableCombosRef = useRef<ResolvedComboLesson[]>(playableCombos);
   const activeComboIdRef = useRef<string | undefined>(activeCombo?.id);
+  const sequentialCursorIdRef = useRef<string | undefined>(activeCombo?.id);
+  const requeueRef = useRef<RequeueState>(createEmptyRequeueState());
 
   useLayoutEffect(() => {
     flowModeRef.current = flowMode;
     autoAdvanceRef.current = autoAdvance;
+    hintLevelRef.current = preferences.hintLevel;
     playableCombosRef.current = playableCombos;
     activeComboIdRef.current = activeCombo?.id;
-  }, [activeCombo?.id, autoAdvance, flowMode, playableCombos]);
+    if (!sequentialCursorIdRef.current && activeCombo?.id) {
+      sequentialCursorIdRef.current = activeCombo.id;
+    }
+  }, [activeCombo?.id, autoAdvance, flowMode, playableCombos, preferences.hintLevel]);
 
   const clearTimers = useCallback(() => {
     if (nextTimerRef.current !== null) {
@@ -257,7 +273,7 @@ function ComboPracticeInner() {
   const clearStickyFnRef = useRef<() => void>(() => {});
 
   const startCombo = useCallback(
-    (comboId: string) => {
+    (comboId: string, opts?: { fromRequeue?: boolean }) => {
       clearTimers();
       transitioningRef.current = false;
       hadErrorRef.current = false;
@@ -269,8 +285,13 @@ function ComboPracticeInner() {
         playableCombosRef.current.find((c) => c.id === comboId) ??
         playableCombosRef.current[0];
       const nextKey = getComboKey(nextCombo);
+      const resolvedId = nextCombo?.id ?? comboId;
 
-      setSelectedComboId(nextCombo?.id ?? comboId);
+      if (!opts?.fromRequeue) {
+        sequentialCursorIdRef.current = resolvedId;
+      }
+
+      setSelectedComboId(resolvedId);
       setRunState(createInitialRunState(nextKey));
     },
     [clearTimers]
@@ -280,38 +301,72 @@ function ComboPracticeInner() {
     (delta: number): string | null => {
       const list = playableCombosRef.current;
       if (list.length === 0) return null;
-      const currentId = activeComboIdRef.current;
-      const idx = list.findIndex((c) => c.id === currentId);
+      const anchorId = sequentialCursorIdRef.current ?? activeComboIdRef.current;
+      const idx = list.findIndex((c) => c.id === anchorId);
       const safeIdx = idx >= 0 ? idx : 0;
       return list[(safeIdx + delta + list.length) % list.length]?.id ?? list[0].id;
     },
     []
   );
 
-  const pickShuffleNextId = useCallback((): string | null => {
-    const list = playableCombosRef.current;
-    if (list.length === 0) return null;
-    const currentId = activeComboIdRef.current;
-    const others = list.filter((c) => c.id !== currentId);
-    const chosen =
-      others.length > 0
-        ? others[Math.floor(Math.random() * others.length)]
-        : list[0];
-    return chosen.id;
-  }, []);
+  const pickShuffleNextId = useCallback(
+    (excludeIds?: ReadonlySet<string>): string | null => {
+      const list = playableCombosRef.current;
+      if (list.length === 0) return null;
+      const currentId = activeComboIdRef.current;
+      const others = list.filter((c) => c.id !== currentId);
+      const withoutPending =
+        excludeIds && excludeIds.size > 0
+          ? others.filter((c) => !excludeIds.has(c.id))
+          : others;
+      const candidates =
+        withoutPending.length > 0
+          ? withoutPending
+          : others.length > 0
+            ? others
+            : list;
+      return candidates[Math.floor(Math.random() * candidates.length)].id;
+    },
+    []
+  );
 
   const replayCurrentCombo = useCallback(() => {
     const list = playableCombosRef.current;
     if (list.length === 0) return;
     const currentId = activeComboIdRef.current;
     const stillPlayable = Boolean(currentId && list.some((c) => c.id === currentId));
-    startCombo(stillPlayable && currentId ? currentId : list[0].id);
+    const targetId = stillPlayable && currentId ? currentId : list[0].id;
+    startCombo(targetId, {
+      fromRequeue:
+        Boolean(sequentialCursorIdRef.current) &&
+        sequentialCursorIdRef.current !== targetId,
+    });
   }, [startCombo]);
 
   const goToNextCombo = useCallback(() => {
+    requeueRef.current = advanceRequeueTurn(requeueRef.current);
+
+    const useRequeue =
+      shouldTriggerRequeue(hintLevelRef.current) &&
+      flowModeRef.current !== "repeat";
+    if (useRequeue) {
+      const dueResult = selectDueRequeueItem({
+        state: requeueRef.current,
+        pool: playableCombosRef.current,
+        lastId: activeComboIdRef.current ?? null,
+      });
+      requeueRef.current = dueResult.nextState;
+      if (dueResult.item) {
+        startCombo(dueResult.item.id, { fromRequeue: true });
+        return;
+      }
+    }
+
     const nextId =
       flowModeRef.current === "shuffle"
-        ? pickShuffleNextId()
+        ? pickShuffleNextId(
+            useRequeue ? getPendingRequeueIds(requeueRef.current) : undefined
+          )
         : pickSequentialNextId(1);
     if (nextId) startCombo(nextId);
   }, [pickSequentialNextId, pickShuffleNextId, startCombo]);
@@ -415,6 +470,10 @@ function ComboPracticeInner() {
           setCompletedCount((c) => c + 1);
           if (clean) {
             setCleanStreak((s) => s + 1);
+            requeueRef.current = clearRequeueItem(
+              requeueRef.current,
+              activeCombo.id
+            );
           }
           void recordAttempt(`combo:${activeCombo.id}`, clean, totalMs);
 
@@ -443,7 +502,16 @@ function ComboPracticeInner() {
         }
       } else {
         playPracticeSound("wrong", preferences.soundEnabled);
-        hadErrorRef.current = true;
+        if (!hadErrorRef.current) {
+          hadErrorRef.current = true;
+          if (shouldTriggerRequeue(hintLevelRef.current)) {
+            requeueRef.current = scheduleRequeueMiss(
+              requeueRef.current,
+              activeCombo.id,
+              playableCombosRef.current.length
+            );
+          }
+        }
         setCleanStreak(0);
         setRunState({
           comboKey: activeComboKey,
@@ -477,12 +545,15 @@ function ComboPracticeInner() {
 
   const stepComboBy = useCallback(
     (delta: number) => {
-      if (delta > 0 && flowModeRef.current === "shuffle") {
-        const nextId = pickShuffleNextId();
-        if (nextId) {
-          playPracticeSound("skip", preferences.soundEnabled);
-          startCombo(nextId);
-        }
+      if (!hadErrorRef.current && activeComboIdRef.current) {
+        requeueRef.current = clearRequeueItem(
+          requeueRef.current,
+          activeComboIdRef.current
+        );
+      }
+      if (delta > 0) {
+        playPracticeSound("skip", preferences.soundEnabled);
+        goToNextCombo();
         return;
       }
       const nextId = pickSequentialNextId(delta);
@@ -492,8 +563,8 @@ function ComboPracticeInner() {
       }
     },
     [
+      goToNextCombo,
       pickSequentialNextId,
-      pickShuffleNextId,
       preferences.soundEnabled,
       startCombo,
     ]

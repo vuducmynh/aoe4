@@ -30,12 +30,20 @@ import {
 import {
   DOUBLE_TAP_WINDOW_MS,
   EMPTY_STICKY_MODIFIERS,
+  advanceRequeueTurn,
+  clearRequeueItem,
   consumeStickyModifiers,
+  createEmptyRequeueState,
   detectCombosFromSequence,
   evaluateLiveInspectorKey,
   getModifierFromCode,
+  getPendingRequeueIds,
   hasAnyStickyModifier,
+  pickNextAdaptiveItem,
   resolveInputAgainstProfile,
+  scheduleRequeueMiss,
+  selectDueRequeueItem,
+  shouldTriggerRequeue,
   toggleStickyModifier,
   type InputSnapshot,
   type LiveDoubleTapTracker,
@@ -2275,5 +2283,134 @@ describe("Hardened RKP Parser, Key Normalizer, Compatibility & Multi-Profile Sto
         "custom-new": ["bar"],
       },
     });
+  });
+});
+
+describe("Short-Term Spaced Re-queue (Fade/Hide Wrong-Answer Review)", () => {
+  const pool10 = Array.from({ length: 10 }, (_, i) => ({ id: `k${i + 1}` }));
+
+  it("activates strictly on fade/hide hint levels and never on show", () => {
+    assert.equal(shouldTriggerRequeue("show"), false);
+    assert.equal(shouldTriggerRequeue("fade"), true);
+    assert.equal(shouldTriggerRequeue("hide"), true);
+  });
+
+  it("returns a missed item after exactly 3–4 intervening items, clears on clean recall, and tightens to 2–3 on repeat miss", () => {
+    // rng = 0 -> picks min gap (3 on initial miss, 2 on repeat miss)
+    let state = createEmptyRequeueState();
+    // Turn 0 (k1): missed -> dueAtTurn = 0 + 3 + 1 = 4 (3 intervening items: turns 1, 2, 3)
+    state = scheduleRequeueMiss(state, "k1", pool10.length, () => 0);
+    assert.equal(state.entries[0]?.dueAtTurn, 4);
+    assert.equal(state.entries[0]?.missStreak, 1);
+
+    for (let t = 1; t <= 3; t++) {
+      state = advanceRequeueTurn(state);
+      const due = selectDueRequeueItem({ state, pool: pool10, lastId: `k${t + 1}` });
+      assert.equal(due.item, null, `k1 must NOT appear early at turn ${t}`);
+    }
+
+    // Turn 4: k1 is now due after exactly 3 intervening items!
+    state = advanceRequeueTurn(state);
+    const due4 = selectDueRequeueItem({ state, pool: pool10, lastId: "k4" });
+    assert.equal(due4.item?.id, "k1");
+
+    // Suppose user misses k1 AGAIN at turn 4 -> tightens to 2 intervening items (dueAtTurn = 4 + 2 + 1 = 7)
+    state = scheduleRequeueMiss(state, "k1", pool10.length, () => 0);
+    assert.equal(state.entries.length, 1);
+    assert.equal(state.entries[0]?.missStreak, 2);
+    assert.equal(state.entries[0]?.dueAtTurn, 7);
+
+    // Turns 5 & 6: 2 intervening items
+    for (let t = 5; t <= 6; t++) {
+      state = advanceRequeueTurn(state);
+      assert.equal(selectDueRequeueItem({ state, pool: pool10, lastId: "k5" }).item, null);
+    }
+    // Turn 7: k1 returns again
+    state = advanceRequeueTurn(state);
+    assert.equal(selectDueRequeueItem({ state, pool: pool10, lastId: "k6" }).item?.id, "k1");
+
+    // User answers k1 CLEANLY -> cleared immediately
+    state = clearRequeueItem(state, "k1");
+    assert.equal(state.entries.length, 0);
+
+    // Verify rng = 0.99 -> max gap (4 on initial miss, 3 on repeat miss)
+    let stateMax = createEmptyRequeueState();
+    stateMax = scheduleRequeueMiss(stateMax, "k2", pool10.length, () => 0.99);
+    assert.equal(stateMax.entries[0]?.dueAtTurn, 5); // 4 intervening items
+    stateMax = { ...stateMax, turn: 5 };
+    stateMax = scheduleRequeueMiss(stateMax, "k2", pool10.length, () => 0.99);
+    assert.equal(stateMax.entries[0]?.dueAtTurn, 9); // 3 intervening items
+  });
+
+  it("handles FIFO tie-breaking, small-pool clamping, stale ID pruning, and adaptive excludeIds cleanly", () => {
+    // FIFO tie-breaking when two items become due on the same turn
+    let state = createEmptyRequeueState();
+    state = scheduleRequeueMiss(state, "k1", pool10.length, () => 0.99); // turn 0 + 4 + 1 = 5
+    state = advanceRequeueTurn(state); // turn 1
+    state = scheduleRequeueMiss(state, "k2", pool10.length, () => 0); // turn 1 + 3 + 1 = 5
+    state = { ...state, turn: 5 };
+
+    const firstDue = selectDueRequeueItem({ state, pool: pool10, lastId: "k9" });
+    assert.equal(firstDue.item?.id, "k1"); // earlier enqueuedOrder wins
+    state = clearRequeueItem(firstDue.nextState, "k1");
+    state = advanceRequeueTurn(state); // turn 6
+    const secondDue = selectDueRequeueItem({ state, pool: pool10, lastId: "k1" });
+    assert.equal(secondDue.item?.id, "k2");
+
+    // Small-pool clamping (poolSize = 2 -> max intervening = 1; never repeats back-to-back)
+    const pool2 = [{ id: "a" }, { id: "b" }];
+    let small = createEmptyRequeueState();
+    small = scheduleRequeueMiss(small, "a", pool2.length, () => 0.99);
+    assert.equal(small.entries[0]?.dueAtTurn, 2); // turn 1 = b, turn 2 = a
+    small = advanceRequeueTurn(small); // turn 1
+    assert.equal(selectDueRequeueItem({ state: small, pool: pool2, lastId: "a" }).item, null);
+    small = advanceRequeueTurn(small); // turn 2
+    assert.equal(selectDueRequeueItem({ state: small, pool: pool2, lastId: "b" }).item?.id, "a");
+
+    // Stale/excluded ID pruning when user disables a command mid-session
+    const pruned = selectDueRequeueItem({
+      state: {
+        turn: 10,
+        nextOrder: 3,
+        entries: [
+          { id: "removed_cmd", dueAtTurn: 4, missStreak: 1, enqueuedOrder: 1 },
+          { id: "k3", dueAtTurn: 6, missStreak: 1, enqueuedOrder: 2 },
+        ],
+      },
+      pool: pool10,
+      lastId: "k1",
+    });
+    assert.equal(pruned.item?.id, "k3");
+    assert.equal(pruned.nextState.entries.length, 1);
+
+    // pickNextAdaptiveItem respects excludeIds so pending items aren't drawn prematurely,
+    // and falls back safely when every non-last item is pending
+    const pendingSet = getPendingRequeueIds(
+      scheduleRequeueMiss(createEmptyRequeueState(), "k1", pool10.length, () => 0)
+    );
+    assert.equal(pendingSet.has("k1"), true);
+    for (let i = 0; i < 30; i++) {
+      const picked = pickNextAdaptiveItem({
+        pool: pool10,
+        masteryMap: {
+          k1: { id: "k1", attempts: 5, correct: 0, wrong: 5, streak: 0, avgReactionMs: 4000, lastPracticedAt: "" },
+        },
+        lastId: "k2",
+        adaptiveEnabled: true,
+        excludeIds: pendingSet,
+      });
+      assert.notEqual(picked?.id, "k1");
+      assert.notEqual(picked?.id, "k2");
+    }
+
+    // Fallback when all non-last items are in excludeIds
+    const fallbackPick = pickNextAdaptiveItem({
+      pool: pool2,
+      masteryMap: {},
+      lastId: "a",
+      adaptiveEnabled: true,
+      excludeIds: new Set(["b"]),
+    });
+    assert.equal(fallbackPick?.id, "b");
   });
 });

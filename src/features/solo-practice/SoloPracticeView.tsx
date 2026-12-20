@@ -31,14 +31,22 @@ import {
 } from "@/domains/aoe4";
 import { HOTKEY_CATEGORY_GROUPS } from "@/domains/curriculum";
 import {
+  advanceRequeueTurn,
+  clearRequeueItem,
+  createEmptyRequeueState,
   DOUBLE_TAP_WINDOW_MS,
   evaluatePracticeInput,
+  getPendingRequeueIds,
   pickNextAdaptiveItem,
+  scheduleRequeueMiss,
+  selectDueRequeueItem,
+  shouldTriggerRequeue,
   type CommandMastery,
   type DoubleTapState,
   type HintLevel,
   type InputSnapshot,
   type PracticeAttemptRecord,
+  type RequeueState,
 } from "@/domains/practice";
 import { resolveCommandCombos, type NormalizedKeyCombo } from "@/domains/rkp";
 import {
@@ -199,6 +207,8 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
   const sessionModeRef = useRef<SessionMode>(sessionMode);
   const adaptiveEnabledRef = useRef<boolean>(preferences.adaptiveEnabled);
   const soundEnabledRef = useRef<boolean>(preferences.soundEnabled);
+  const hintLevelRef = useRef<HintLevel>(preferences.hintLevel);
+  const requeueRef = useRef<RequeueState>(createEmptyRequeueState());
   const clearStickyRef = useRef<() => void>(() => {});
 
   const weakCount = useMemo(
@@ -294,6 +304,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
     sessionModeRef.current = sessionMode;
     adaptiveEnabledRef.current = preferences.adaptiveEnabled;
     soundEnabledRef.current = preferences.soundEnabled;
+    hintLevelRef.current = preferences.hintLevel;
     poolRef.current = pool;
   });
 
@@ -323,12 +334,35 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
     (previousId: string | null, overridePool?: SoloTarget[]) => {
       cancelPendingTimers();
       const sourcePool = overridePool ?? poolRef.current;
-      const next = pickNextAdaptiveItem({
-        pool: sourcePool,
-        masteryMap: getMasterySnapshot(),
-        lastId: previousId,
-        adaptiveEnabled: adaptiveEnabledRef.current,
-      });
+
+      if (previousId !== null) {
+        requeueRef.current = advanceRequeueTurn(requeueRef.current);
+      }
+
+      const useRequeue = shouldTriggerRequeue(hintLevelRef.current);
+      let next: SoloTarget | null = null;
+      if (useRequeue) {
+        const dueResult = selectDueRequeueItem({
+          state: requeueRef.current,
+          pool: sourcePool,
+          lastId: previousId,
+        });
+        requeueRef.current = dueResult.nextState;
+        next = dueResult.item;
+      }
+
+      if (!next) {
+        next = pickNextAdaptiveItem({
+          pool: sourcePool,
+          masteryMap: getMasterySnapshot(),
+          lastId: previousId,
+          adaptiveEnabled: adaptiveEnabledRef.current,
+          excludeIds: useRequeue
+            ? getPendingRequeueIds(requeueRef.current)
+            : undefined,
+        });
+      }
+
       setCurrentTargetId(next?.id ?? null);
       setFeedback(IDLE_FEEDBACK);
       setMissCountOnCurrent(0);
@@ -371,6 +405,7 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
         nextWeakSnap
       );
       poolRef.current = nextPool;
+      requeueRef.current = createEmptyRequeueState();
       loadNextQuestion(null, nextPool);
     },
     [allActivePool, effectiveCategory, getMasterySnapshot, loadNextQuestion]
@@ -416,6 +451,9 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
       return;
     }
     playPracticeSound("skip", soundEnabledRef.current);
+    if (!wrongOnCurrentRef.current) {
+      requeueRef.current = clearRequeueItem(requeueRef.current, currentTarget.id);
+    }
     loadNextQuestion(currentTarget.id);
   }, [cancelPendingTimers, currentTarget, loadNextQuestion]);
 
@@ -505,6 +543,10 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
             ...prev.slice(0, 99),
           ]);
           void recordAttempt(currentTarget.id, true, reactionMs);
+          requeueRef.current = clearRequeueItem(
+            requeueRef.current,
+            currentTarget.id
+          );
         }
 
         const completedTargetId = currentTarget.id;
@@ -553,6 +595,13 @@ function SoloPracticeInner({ focusParam }: { focusParam: string | null }) {
             ...prev.slice(0, 99),
           ]);
           void recordAttempt(currentTarget.id, false, reactionMs);
+          if (shouldTriggerRequeue(hintLevelRef.current)) {
+            requeueRef.current = scheduleRequeueMiss(
+              requeueRef.current,
+              currentTarget.id,
+              poolRef.current.length
+            );
+          }
         }
       }
     },

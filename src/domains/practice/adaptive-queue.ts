@@ -10,12 +10,19 @@ export function pickNextAdaptiveItem<T extends { id: string }>(params: {
   masteryMap: Record<string, CommandMastery>;
   lastId: string | null;
   adaptiveEnabled: boolean;
+  /** Optional IDs currently waiting in the short-term spaced re-queue to avoid premature repeats */
+  excludeIds?: ReadonlySet<string>;
 }): T | null {
-  const { pool, masteryMap, lastId, adaptiveEnabled } = params;
+  const { pool, masteryMap, lastId, adaptiveEnabled, excludeIds } = params;
   if (pool.length === 0) return null;
   if (pool.length === 1) return pool[0];
 
-  const candidates = pool.filter((item) => item.id !== lastId);
+  const nonLast = pool.filter((item) => item.id !== lastId);
+  const withoutExcluded =
+    excludeIds && excludeIds.size > 0
+      ? nonLast.filter((item) => !excludeIds.has(item.id))
+      : nonLast;
+  const candidates = withoutExcluded.length > 0 ? withoutExcluded : nonLast;
 
   if (!adaptiveEnabled) {
     return candidates[Math.floor(Math.random() * candidates.length)];
