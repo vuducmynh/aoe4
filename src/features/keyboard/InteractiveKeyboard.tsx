@@ -83,6 +83,7 @@ const VALDEMAR_KEY_COMMAND_MAP: Readonly<
   CapsLock: { commandId: "pick_next_monk", comboLabel: "Caps Lock" },
   KeyA: { commandId: "pick_all_military", comboLabel: "Ctrl+A" },
   KeyS: { commandId: "pick_next_stone_gatherer", comboLabel: "Ctrl+S" },
+  KeyD: { commandId: "pick_all_idle_villagers_in_radius", comboLabel: "Ctrl+D" },
   KeyF: { commandId: "pick_next_food_gatherer", comboLabel: "Ctrl+F" },
   KeyG: { commandId: "pick_next_gold_gatherer", comboLabel: "Ctrl+G" },
   KeyZ: { commandId: "pick_all_idle_military", comboLabel: "Ctrl+Z" },

@@ -425,6 +425,7 @@ function detectBrowserConflict(
   if (
     ctrl &&
     (code === "KeyR" ||
+      code === "KeyD" ||
       code === "KeyF" ||
       code === "KeyG" ||
       code === "KeyS" ||

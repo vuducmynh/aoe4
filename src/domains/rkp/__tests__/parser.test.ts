@@ -15,6 +15,7 @@ import {
   INSPECTABLE_KEYS,
   analyzeProfileCompatibility,
   deriveProfileKeyboardOverlay,
+  getRelatedBindingsForPhysicalKey,
 } from "../index";
 import { VALDY_DEFAULT_RKP_CONTENT } from "../data/valdy-default";
 import {
@@ -58,7 +59,12 @@ import {
 } from "../../storage";
 import { DEFAULT_DESKTOP_SIGNALS, resolveDeviceLayout } from "../../device";
 import type { NormalizedKeyCombo } from "../types";
-import { COMMANDS_CATALOG, getCommandSearchFields, isSystemNoiseCommand } from "../../aoe4/commands-catalog";
+import {
+  COMMANDS_CATALOG,
+  getCommandSearchFields,
+  getDefaultExcludedCommands,
+  isSystemNoiseCommand,
+} from "../../aoe4/commands-catalog";
 import {
   CIVILIZATIONS,
   GRID_CONTEXTS,
@@ -95,6 +101,21 @@ describe("RKP Parser & Curriculum Integration", () => {
     assert.equal(profile.commandMap["pick_all_keep"]?.primary?.signature, "ctrl+Digit5");
     assert.equal(profile.commandMap["pick_all_barracks"]?.primary?.signature, "Digit6");
     assert.equal(profile.commandMap["pick_next_idle_worker"]?.primary?.signature, "Backquote");
+    assert.equal(
+      profile.commandMap["pick_all_idle_villagers_in_radius"]?.primary?.signature,
+      "ctrl+KeyD"
+    );
+    assert.equal(
+      profile.commandMap["pick_all_idle_villagers_in_radius"]?.primary?.browserConflict,
+      "browser-shortcut"
+    );
+
+    // Embedded Valdy default must stay byte-for-byte identical to downloadable public/profiles/Valdy.rkp
+    const publicValdyRaw = fs.readFileSync(
+      path.join(process.cwd(), "public", "profiles", "Valdy.rkp"),
+      "utf8"
+    );
+    assert.equal(VALDY_DEFAULT_RKP_CONTENT, publicValdyRaw);
     assert.equal(profile.commandMap["pick_next_food_gatherer"]?.primary?.signature, "ctrl+KeyF");
     assert.equal(profile.commandMap["pick_next_wood_gatherer"]?.primary?.signature, "ctrl+KeyW");
     assert.equal(profile.commandMap["pick_next_monk"]?.primary?.signature, "CapsLock");
@@ -1870,6 +1891,7 @@ describe("Free / Unbound Keys Analyzer (Valdy.rkp & Multi-Mode)", () => {
       "KeyW",
       "KeyA",
       "KeyS",
+      "KeyD",
       "KeyF",
       "KeyG",
       "KeyZ",
@@ -1881,6 +1903,12 @@ describe("Free / Unbound Keys Analyzer (Valdy.rkp & Multi-Mode)", () => {
     ]) {
       assert.equal(ctrl.byCode[boundCtrl]?.status, "bound", `Expected Ctrl+${boundCtrl} BOUND`);
     }
+    assert.equal(
+      ctrl.byCode["KeyD"]?.occupants.some(
+        (o) => o.commandId === "pick_all_idle_villagers_in_radius"
+      ),
+      true
+    );
     assert.equal(ctrl.byCode["KeyU"]?.status, "free");
     assert.equal(ctrl.byCode["KeyU"]?.comboLabel, "Ctrl + U");
     assert.equal(ctrl.byCode["KeyU"]?.replayOccupants[0]?.commandId, "toggle_ui");
@@ -2204,24 +2232,25 @@ describe("Hardened RKP Parser, Key Normalizer, Compatibility & Multi-Profile Sto
     assert.equal(overlay["Digit5"], undefined);
   });
 
-  it("enables 47/48 Valdy commands by default (excluding only Shift+4) and migrates v1 prefs cleanly", () => {
+  it("enables 48/49 Valdy commands by default (excluding only Shift+4) and migrates v1/v2 prefs cleanly", () => {
     const profile = parseRkpFile(VALDY_DEFAULT_RKP_CONTENT, "Valdy.rkp");
     const visible = Object.entries(profile.commandMap)
       .filter(([cmdId, b]) => b.primary && !isSystemNoiseCommand(cmdId, b.group))
       .map(([cmdId]) => COMMANDS_CATALOG[cmdId]);
 
-    assert.equal(visible.length, 48);
+    assert.equal(visible.length, 49);
     const defaultOff = visible.filter((m) => !m || !m.defaultIncluded);
     assert.equal(defaultOff.length, 1);
     assert.equal(defaultOff[0]?.command, "hkgroup_add4");
 
-    // Verify all 5 promoted keys are defaultIncluded=true and belong to active categories
+    // Verify all promoted keys (v2 + v3 Ctrl+D) are defaultIncluded=true and belong to active categories
     for (const cmd of [
       "select_all",
       "pick_next_idle_military",
       "toggle_team_colours",
       "hkgroup_remove_all",
       "focus_selected",
+      "pick_all_idle_villagers_in_radius",
     ]) {
       const meta = COMMANDS_CATALOG[cmd];
       assert.ok(meta, `Expected catalog entry for ${cmd}`);
@@ -2229,21 +2258,52 @@ describe("Hardened RKP Parser, Key Normalizer, Compatibility & Multi-Profile Sto
       assert.notEqual(meta.category, "utility-excluded");
     }
 
-    // One-time v1 -> v2 migration removes ONLY the 5 promoted commands, preserving other manual exclusions
+    // Verify KeyD Related Keys report surfaces Ctrl+D alongside Grid D and system Alt+D
+    const keyDRelated = getRelatedBindingsForPhysicalKey({
+      profile,
+      code: "KeyD",
+      excludedSet: new Set(getDefaultExcludedCommands()),
+    });
+    assert.equal(
+      keyDRelated.primaryBindings.some(
+        (b) =>
+          b.commandId === "pick_all_idle_villagers_in_radius" &&
+          b.combo.signature === "ctrl+KeyD" &&
+          b.inLearnPool
+      ),
+      true
+    );
+
+    // One-time v1 -> v3 migration removes v2 + v3 promoted commands while preserving other manual exclusions
     const migratedFromV1 = mergePreferencesWithDefaults({
       id: "prefs",
-      excludedCommands: ["select_all", "focus_selected", "hkgroup_add4", "ping_attack"],
+      excludedCommands: [
+        "select_all",
+        "focus_selected",
+        "pick_all_idle_villagers_in_radius",
+        "hkgroup_add4",
+        "ping_attack",
+      ],
     });
-    assert.equal(migratedFromV1.valdyDefaultsVersion, 2);
+    assert.equal(migratedFromV1.valdyDefaultsVersion, 3);
     assert.deepEqual(migratedFromV1.excludedCommands, ["hkgroup_add4", "ping_attack"]);
     assert.equal(migratedFromV1.comboFlowMode, "sequential");
     assert.equal(migratedFromV1.comboAutoAdvance, true);
+
+    // One-time v2 -> v3 migration removes ONLY pick_all_idle_villagers_in_radius while preserving user's v2 choices
+    const migratedFromV2 = mergePreferencesWithDefaults({
+      id: "prefs",
+      valdyDefaultsVersion: 2,
+      excludedCommands: ["select_all", "pick_all_idle_villagers_in_radius", "hkgroup_add4"],
+    });
+    assert.equal(migratedFromV2.valdyDefaultsVersion, 3);
+    assert.deepEqual(migratedFromV2.excludedCommands, ["select_all", "hkgroup_add4"]);
   });
 
   it("merges multi-profile preference defaults and isolates per-profile exclusions safely", () => {
     const merged = mergePreferencesWithDefaults({
       id: "prefs",
-      valdyDefaultsVersion: 2,
+      valdyDefaultsVersion: 3,
       excludedCommands: ["select_all", "ping_attack"],
       comboFlowMode: "repeat",
       comboAutoAdvance: false,

@@ -4,7 +4,7 @@ export const HOTKEY_CATEGORY_GROUPS: HotkeyCategoryGroup[] = [
   {
     id: "tc-eco",
     titleVi: "Trung tâm Nhà chính & Kinh tế",
-    subtitleVi: "Phím 5 (khóa cứng), 5 ×2, Ctrl+5, `, 0, PgDn",
+    subtitleVi: "Phím 5 (khóa cứng), 5 ×2, Ctrl+5, `, Ctrl+D, 0, PgDn",
     valdemarPrincipleVi:
       "Phím 5 đứng trung lập chia đôi bàn phím (không bao giờ bị nhóm điều khiển ghi đè). Bấm 1 lần chọn tất cả TC để xin dân không giật camera; bấm đúp 5 nhảy góc máy về Kinh đô; phím ` trên Tab nhảy thẳng tới Dân làng nhàn rỗi.",
     accent: "gold",

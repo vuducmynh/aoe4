@@ -37,6 +37,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/profiles/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, must-revalidate",
+          },
+        ],
+      },
     ];
   },
 };

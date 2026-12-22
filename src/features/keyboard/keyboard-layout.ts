@@ -89,7 +89,7 @@ export const MAIN_KEYBOARD_ROWS: KeyboardKeySpec[][] = [
     { code: "CapsLock", label: "Caps", width: 1.75, zone: "left-ctrl", valdemarHint: "Thầy tu" },
     { code: "KeyA", label: "A", width: 1, zone: "grid-core", valdemarHint: "Toàn quân", valdemarCtrl: true },
     { code: "KeyS", label: "S", width: 1, zone: "grid-core", valdemarHint: "Dân đá", valdemarCtrl: true },
-    { code: "KeyD", label: "D", width: 1, zone: "grid-core" },
+    { code: "KeyD", label: "D", width: 1, zone: "grid-core", valdemarHint: "Dân rỗi", valdemarCtrl: true },
     { code: "KeyF", label: "F", width: 1, zone: "grid-core", valdemarHint: "Dân thực", valdemarCtrl: true },
     { code: "KeyG", label: "G", width: 1, zone: "grid-core", valdemarHint: "Dân vàng", valdemarCtrl: true },
     { code: "KeyH", label: "H", width: 1, zone: "neutral" },

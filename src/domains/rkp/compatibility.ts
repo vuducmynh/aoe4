@@ -32,6 +32,7 @@ const COMPACT_KEYCAP_HINTS: Readonly<Record<string, string>> = {
   select_all_town_centers: "Nhà chính",
   select_focus_capital: "Thủ đô",
   pick_next_idle_worker: "Dân rỗi",
+  pick_all_idle_villagers_in_radius: "Dân rỗi",
   pick_all_keep: "Thành lũy",
   pick_all_market: "Chợ",
   return_villagers_to_work: "Trả dân",

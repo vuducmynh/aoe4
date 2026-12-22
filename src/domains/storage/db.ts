@@ -3,11 +3,11 @@ import type { CommandMastery, HintLevel } from "@/domains/practice";
 
 export const VALDY_DEFAULT_PROFILE_ID = "valdy-default";
 export const LEGACY_CUSTOM_PROFILE_ID = "active-custom";
-export const CURRENT_VALDY_DEFAULTS_VERSION = 2;
+export const CURRENT_VALDY_DEFAULTS_VERSION = 3;
 
 /**
  * Commands promoted from default-excluded to default-included in Valdy v2
- * (leaving only Shift+4 excluded by default among the 48 Valdy commands).
+ * (leaving only Shift+4 excluded by default).
  */
 const VALDY_V2_PROMOTED_COMMANDS = new Set([
   "select_all",
@@ -15,6 +15,14 @@ const VALDY_V2_PROMOTED_COMMANDS = new Set([
   "toggle_team_colours",
   "hkgroup_remove_all",
   "focus_selected",
+]);
+
+/**
+ * Commands added to Valdy.rkp in v3 (Ctrl+D: Select Idle Villagers in radius).
+ * Removed once from legacy saved excludedCommands arrays so existing users get it enabled by default.
+ */
+const VALDY_V3_PROMOTED_COMMANDS = new Set([
+  "pick_all_idle_villagers_in_radius",
 ]);
 
 export type ComboFlowMode = "repeat" | "sequential" | "shuffle";
@@ -169,19 +177,23 @@ export function mergePreferencesWithDefaults(
       ? saved.valdyDefaultsVersion
       : 1;
 
-  // One-time non-destructive migration for users who previously saved Valdy exclusions
-  // before End / , / PgUp / Ctrl+Bksp / M4 were promoted to default-included (v2).
+  // One-time non-destructive migrations for users who previously saved Valdy exclusions
+  // before v2 (End / , / PgUp / Ctrl+Bksp / M4) or v3 (Ctrl+D) defaults were added.
   let resolvedExcludedCommands =
     saved.excludedCommands === undefined
       ? DEFAULT_PREFERENCES.excludedCommands
       : saved.excludedCommands;
-  if (
-    savedVersion < CURRENT_VALDY_DEFAULTS_VERSION &&
-    Array.isArray(resolvedExcludedCommands)
-  ) {
-    resolvedExcludedCommands = resolvedExcludedCommands.filter(
-      (cmd) => !VALDY_V2_PROMOTED_COMMANDS.has(cmd)
-    );
+  if (Array.isArray(resolvedExcludedCommands)) {
+    if (savedVersion < 2) {
+      resolvedExcludedCommands = resolvedExcludedCommands.filter(
+        (cmd) => !VALDY_V2_PROMOTED_COMMANDS.has(cmd)
+      );
+    }
+    if (savedVersion < 3) {
+      resolvedExcludedCommands = resolvedExcludedCommands.filter(
+        (cmd) => !VALDY_V3_PROMOTED_COMMANDS.has(cmd)
+      );
+    }
   }
 
   return {
